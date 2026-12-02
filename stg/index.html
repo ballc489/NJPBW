@@ -6050,7 +6050,10 @@
     sake:    '<path d="M10 2 H14 V6 C17 7.5 18 10 18 13 V19 C18 20.7 16.7 22 15 22 H9 C7.3 22 6 20.7 6 19 V13 C6 10 7 7.5 10 6 Z"/>',
     moon:    '<path d="M20 14.5 A8.5 8.5 0 1 1 9.5 4 A7 7 0 0 0 20 14.5 Z"/>',
     star:    '<path d="M12 2 L14.8 8.8 L22 9.3 L16.5 14 L18.2 21 L12 17.2 L5.8 21 L7.5 14 L2 9.3 L9.2 8.8 Z"/>',
-    halo:    '<ellipse cx="12" cy="5.5" rx="6.5" ry="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 10 L19 21 H5 Z"/>'
+    halo:    '<ellipse cx="12" cy="5.5" rx="6.5" ry="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 10 L19 21 H5 Z"/>',
+    dice:    '<rect x="3" y="3" width="18" height="18" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="8" cy="8" r="1.6"/><circle cx="16" cy="8" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="8" cy="16" r="1.6"/><circle cx="16" cy="16" r="1.6"/>',
+    ghost:   '<path d="M12 2 C7.6 2 5 5.4 5 9.5 V21 L8 18.5 L10 21 L12 18.5 L14 21 L16 18.5 L19 21 V9.5 C19 5.4 16.4 2 12 2 Z"/>',
+    shield:  '<path d="M12 2 L20 5 V11 C20 16 16.5 20 12 22 C7.5 20 4 16 4 11 V5 Z"/>'
   };
   function resourceChip(iconKey, title, opts){
     const o = opts || {};
@@ -6288,6 +6291,7 @@
     const applied = applyStatusEffect(effectsMap, effect.type, effect.amount, effect.duration, isSelfGrant);
     if(applied){
       pushLog(`${targetName}に「${statusEffectLabel(effect.type)}」の効果が付与された。`, 'system', true);
+      if(casterIsEnemy && target !== 'enemy') mirrorDebuffToEnemy(effect.type, effect.amount, effect.duration); // 夢月ロアの返報
     }
   }
 
@@ -6700,6 +6704,17 @@
    *   kind:'multiHitNormal'         通常攻撃がhits回に分かれる(1回あたり 攻撃力×hitRatio − 敵防御×hitDefRatio)。戦闘中は防御力-defDown
    *   kind:'comebackReturn'         戦闘中1度、戦闘不能のdelayRoundsラウンド後にHP hpRatioで復帰し、戦闘終了まで攻撃力+atk。復帰時に味方全員のHPがpartyHeal回復する
    *   kind:'morningGreeting'        戦闘開始時、パーティ全員のMPがmpRatio回復し、turnsターンの間、全員の攻撃力がatk上昇する
+   *   --- 以下は6バッチ目(liver_51〜60)の専用パッシブ ---
+   *   kind:'lethalNullifyCounter'   戦闘中1度、自分が戦闘不能になるダメージを受けるとき、無効化して敵に通常攻撃のmult倍のダメージを与える(敵の防御は有効)
+   *   kind:'diceLuck'               戦闘開始時にダイスを振り(内部は2個の大きい方=weightsの重みで抽選)、出目の効果を戦闘終了までパーティに付与する(DICE_LUCK_TABLE)
+   *   kind:'debuffMirror'           敵の攻撃でパーティの誰かが受けた状態異常・デバフを、同じ種類・効果量・ターン数で敵にも付与する
+   *   kind:'ghostForm'              戦闘中1度、戦闘不能になるダメージを受けると霊体になり、roundsラウンド行動できる(攻撃力-atkDown・狙われず・回復を受けない)。霊体のまま勝つとHP1で復活。霊体が消えたら通常の戦闘不能
+   *   kind:'cerberusPair'           通常攻撃のあと、バンが自分に1ターンのバフ(buffsからランダム)、ケンが自分のHPをhealMin〜healMax回復する
+   *   kind:'alchemyExchange'        ラウンド開始時、HPがhpMinRatio以上なら最大HPのcostRatioを消費し、その分を生存中の味方全員で等分したMPとして回復する
+   *   kind:'defToAtk'               自分の防御力のratio分を攻撃力に加算する
+   *   kind:'actionPartyHeal'        自分が行動するたびに、味方全員のHPを最大HPのratio分回復する
+   *   kind:'absurdSurvive'          戦闘中1度、戦闘不能になるダメージを受けたときHP1で耐え、戦闘終了まで攻撃力atk・防御力def上昇
+   *   kind:'bossPartyBuff'          ボス・門番との戦闘開始時、味方全員の攻撃力atk・防御力defを戦闘終了まで上げる
    * --------------------------------------------------------------- */
   const COSTUME_DEFS = {
     liver_1: [
@@ -7101,80 +7116,80 @@
     ],
     liver_51: [
       {key:'default', name:'通常衣装(葛葉専用)',
-        passive:{name:'弱いねぇ～^^', kind:'allyDownRage', mult:1.3, always:false,
-          desc:'味方が戦闘不能になった瞬間、以後の自分の攻撃力が30%上昇する(1戦闘に1度)。'}},
+        passive:{name:'俺の無敵に勝てるわけねぇだろオォ!!!', kind:'lethalNullifyCounter', mult:3.0, always:false,
+          desc:'戦闘中1度だけ、自分が戦闘不能になるダメージを受けるとき、そのダメージを無効化し、敵に通常攻撃の3倍のダメージを与える(敵の防御力は有効)。'}},
       {key:'common', name:'共通衣装',
         passive:{name:'共通衣装スキル(仮)', kind:'statMult', stat:'def', mult:1.2, always:true,
           desc:'(仮設定・後日差し替え予定) 常時、防御力が20%上昇する。'}}
     ],
     liver_52: [
       {key:'default', name:'通常衣装(椎名唯華専用)',
-        passive:{name:'あやまらないよ', kind:'lowHpAtkBoost', threshold:0.3, mult:1.3, always:false,
-          desc:'自身のHPが30%以下のとき、攻撃力が30%上昇する。'}},
+        passive:{name:'にじさんじ運ゲーマーズ', kind:'diceLuck', always:false,
+          desc:'戦闘開始時にダイスを振り、出た目の効果が戦闘終了まで続く(高い目が出やすい)。1:効果なし／2:自身の攻撃力+20%／3:味方全員の防御力+10%／4:味方全員の攻撃力+10%／5:味方全員の攻撃力+15%・防御力+10%／6(大当たり):味方全員の攻撃力+25%・防御力+20%。'}},
       {key:'common', name:'共通衣装',
         passive:{name:'共通衣装スキル(仮)', kind:'randomAllyBoon', chance:0.18, healRatio:0.15, always:false,
           desc:'(仮設定・後日差し替え予定) 戦闘中、毎ラウンド18%の確率で味方の誰かのHPが15%回復する。'}}
     ],
     liver_53: [
       {key:'default', name:'通常衣装(夢月ロア専用)',
-        passive:{name:'ハンムラビ法典', kind:'battleStartPartyBuff', mult:1.15, turns:2, always:false,
-          desc:'戦闘開始直後の2ターンの間、パーティ全体の攻撃力が15%上昇する。'}},
+        passive:{name:'ハン↑ムラビ↓法↑典↓', kind:'debuffMirror', bossPoisonMult:0.5, bossMaxTurns:1, always:false,
+          desc:'敵の攻撃でパーティの誰かが状態異常・デバフ(毒・行動不能・沈黙・攻撃力ダウン・防御力ダウン)を受けたら、同じ種類・同じ効果量・同じターン数で敵にも付与する(ボス・門番には、毒の効果量は半分、行動不能・沈黙は1ターンまで)。ロアが戦闘不能の間は発動しない。'}},
       {key:'common', name:'共通衣装',
         passive:{name:'共通衣装スキル(仮)', kind:'onHitMpDrain', ratio:0.15, always:true,
           desc:'(仮設定・後日差し替え予定) 常時、攻撃を命中させるたびに与えたダメージの15%をMPとして吸収する。'}}
     ],
     liver_54: [
       {key:'default', name:'通常衣装(語部紡専用)',
-        passive:{name:'塩はマジでだめ', kind:'lowHpMitigate', threshold:0.3, mult:0.75, always:false,
-          desc:'自身のHPが30%以下のとき、被ダメージが25%軽減される。'}},
+        passive:{name:'しんでいますが 元気です', kind:'ghostForm', rounds:2, atkDown:0.2, always:false,
+          desc:'戦闘中1度だけ、戦闘不能になるダメージを受けると霊体になり、2ラウンドの間、戦闘を続ける(攻撃力-20%・敵に狙われず、回復も受けない)。霊体のまま敵を倒して勝利するとHP1で復活する。霊体が消えると、通常の戦闘不能になる。'}},
       {key:'common', name:'共通衣装',
         passive:{name:'共通衣装スキル(仮)', kind:'statMult', stat:'def', mult:1.2, always:true,
           desc:'(仮設定・後日差し替え予定) 常時、防御力が20%上昇する。'}}
     ],
     liver_55: [
       {key:'default', name:'通常衣装(戌亥とこ専用)',
-        passive:{name:'まいど！', kind:'allyActionStack', perStack:0.05, maxStacks:6, always:true,
-          desc:'常時、仲間が行動するたびに攻撃力が少しずつ上昇していく(戦闘終了でリセット、最大+30%)。'}},
+        passive:{name:'つよつよケルベロス', kind:'cerberusPair', buffs:[{atk:0.15},{def:0.15},{atk:0.08,def:0.08}], healMin:0.01, healMax:0.03, always:false,
+          desc:'通常攻撃のあと、バンが戌亥に1ターンのバフ(攻撃力+15%／防御力+15%／攻撃力・防御力+8%のどれか)を付与し、ケンが戌亥のHPを最大HPの1〜3%回復する。'}},
       {key:'common', name:'共通衣装',
         passive:{name:'共通衣装スキル(仮)', kind:'lootBonus', dropRateMult:1.25, goldMult:1.25, always:true,
           desc:'(仮設定・後日差し替え予定) 常時、ダンジョンでのアイテムドロップ率とゴールド獲得量が25%上昇する。'}}
     ],
     liver_56: [
       {key:'default', name:'通常衣装(アンジュ・カトリーナ専用)',
-        passive:{name:'愛はノイズ', kind:'onHitMpDrain', ratio:0.2, always:true,
-          desc:'常時、攻撃を命中させるたびに与えたダメージの20%をMPとして吸収する。'}},
+        passive:{name:'公式美少女錬金術師', kind:'alchemyExchange', costRatio:0.10, hpMinRatio:0.5, always:false,
+          desc:'ラウンド開始時、現在HPが50%以上なら、最大HPの10%を消費する。消費したHPを生存している味方全員(自分を含む)で等分し、その分だけMPが回復する(等価交換)。全員のMPが満タンなら発動しない。'}},
       {key:'common', name:'共通衣装',
         passive:{name:'共通衣装スキル(仮)', kind:'lowHpAtkBoost', threshold:0.3, mult:1.25, always:false,
           desc:'(仮設定・後日差し替え予定) 自身のHPが30%以下のとき、攻撃力が25%上昇する。'}}
     ],
     liver_57: [
       {key:'default', name:'通常衣装(リゼ・ヘルエスタ専用)',
-        passive:{name:'ヘルエスタート', kind:'statMult', stat:'def', mult:1.2, always:true,
-          desc:'常時、防御力が20%上昇する。'}},
+        passive:{name:'文武両道人望ゲキアツプリンセス', kind:'defToAtk', ratio:0.4, always:true,
+          desc:'常時、自分の防御力の40%が攻撃力に加算される。'}},
       {key:'common', name:'共通衣装',
         passive:{name:'共通衣装スキル(仮)', kind:'coverAlly', threshold:0.3, always:false,
           desc:'(仮設定・後日差し替え予定) 味方のHPが30%以下の時、その味方への攻撃を代わりに引き受ける。'}}
     ],
     liver_58: [
       {key:'default', name:'通常衣装(愛園愛美専用)',
-        passive:{name:'立てばアクティブ座ればポジティブ　歩く姿はセンシティブ', kind:'statMult', stat:'atk', mult:1.2, always:true,
-          desc:'常時、攻撃力が20%上昇する。'}},
+        passive:{name:'歩く姿はセンシティブ', kind:'actionPartyHeal', ratio:0.03, always:false,
+          desc:'自分が行動するたびに、味方全員(自分を含む)のHPが最大HPの3%回復する。'}},
       {key:'common', name:'共通衣装',
         passive:{name:'共通衣装スキル(仮)', kind:'allyActionStack', perStack:0.05, maxStacks:6, always:true,
           desc:'(仮設定・後日差し替え予定) 常時、仲間が行動するたびに攻撃力が少しずつ上昇していく(戦闘終了でリセット、最大+30%)。'}}
     ],
     liver_59: [
       {key:'default', name:'通常衣装(鈴原るる専用)',
-        passive:{name:'100万回死んでからが本当の勝負', kind:'lowHpMitigate', threshold:0.3, mult:0.75, always:false,
-          desc:'自身のHPが30%以下のとき、被ダメージが25%軽減される。'}},
+        passive:{name:'理不尽な死を楽しめ', kind:'absurdSurvive', atk:0.5, def:0.5, always:false,
+          desc:'戦闘中1度だけ、戦闘不能になるダメージを受けたとき、HP1で耐える。その後は戦闘終了まで、攻撃力・防御力が50%上昇する。'}},
       {key:'common', name:'共通衣装',
         passive:{name:'共通衣装スキル(仮)', kind:'coverAlly', threshold:0.3, always:false,
           desc:'(仮設定・後日差し替え予定) 味方のHPが30%以下の時、その味方への攻撃を代わりに引き受ける。'}}
     ],
     liver_60: [
       {key:'default', name:'通常衣装(雪城眞尋専用)',
-        passive:{name:'スパチャは幸せの先払いだよ！', kind:'lootBonus', dropRateMult:1.25, goldMult:1.25, always:true,
-          desc:'常時、ダンジョンでのアイテムドロップ率とゴールド獲得量が25%上昇する。'}},
+        passive:{name:'優勝請負人', kind:'bossPartyBuff', atk:0.2, def:0.2, always:false,
+          desc:'ボス・門番との戦闘開始時、味方全員(自分を含む)の攻撃力・防御力が戦闘終了まで20%上昇する。通常の敵との戦闘では発動しない。'}},
       {key:'common', name:'共通衣装',
         passive:{name:'共通衣装スキル(仮)', kind:'lowHpAtkBoost', threshold:0.3, mult:1.25, always:false,
           desc:'(仮設定・後日差し替え予定) 自身のHPが30%以下のとき、攻撃力が25%上昇する。'}}
@@ -8244,7 +8259,7 @@
     const def = jobBaseDef(ls.job, jobProgressFor(id).level) + (a ? itemEffectiveValue(a) * partyEquipMult(id) : 0);
     const statusMult = statusStatMult(playerStatusEffects[id], 'defBuff', 'defDebuff');
     const defPct = liverAccessoryEffects(id).defPct || 0;
-    return Math.max(1, Math.round(def * passiveStatMult(id, 'def') * combatStackStatMult(id, 'def') * contractStatMult(id, 'def') * cycleStatMult(id, 'def') * statusMult * (1 + defPct/100)));
+    return Math.max(1, Math.round(def * passiveStatMult(id, 'def') * combatStackStatMult(id, 'def') * contractStatMult(id, 'def') * battleBuffMult(id, 'def') * cycleStatMult(id, 'def') * statusMult * (1 + defPct/100)));
   }
 
   /* 静凛(ラウンドごと)・渋谷ハジメ(被弾ごと)の、戦闘中のみ積み上がる攻防の倍率。
@@ -8263,9 +8278,24 @@
     // 竜胆尊(酔い)・赤羽葉子(連続攻撃の代償)は、防御力のみ下がる
     if(p.kind === 'drunkStack' && stat === 'def') return 1 - (flags.drunk || 0) * (p.perStageDef || 0);
     if(p.kind === 'multiHitNormal' && stat === 'def') return 1 - (p.defDown || 0);
+    // 鈴原るる: 理不尽な死を楽しんだ後は、戦闘終了まで攻撃力・防御力が上がる
+    if(p.kind === 'absurdSurvive') return flags.joy ? 1 + (p[stat] || 0) : 1;
     return 1;
   }
 
+  /* 戦闘中ずっと続く、パーティ向けの攻撃力・防御力の上乗せ(椎名唯華のダイス、雪城眞尋のボス戦バフ)。
+   * 受けたメンバーのcombatPassiveFlags[id].battleBuff = {atk, def} に積み、戦闘終了(startCombat)でリセットされる。 */
+  function battleBuffMult(id, stat){
+    if(!inCombat) return 1;
+    const b = (combatPassiveFlags[id] || {}).battleBuff;
+    return b ? 1 + (b[stat] || 0) : 1;
+  }
+  function addBattleBuff(id, atk, def){
+    const f = passiveFlags(id);
+    const b = f.battleBuff || (f.battleBuff = {atk:0, def:0});
+    b.atk += atk || 0;
+    b.def += def || 0;
+  }
   /* でびでび・でびる「異界の扉が開かれた」: 契約(代償)を支払った味方にかかる、戦闘終了までの攻撃力・防御力の倍率。 */
   function contractStatMult(id, stat){
     if(!inCombat) return 1;
@@ -8356,11 +8386,25 @@
       // 笹木咲: 復帰した後は、戦闘終了まで攻撃力が上がる
       return flags.comebackBoost ? 1 + (p.atk || 0) : 1;
     }
+    if(p.kind === 'absurdSurvive'){
+      return combatStackStatMult(id, 'atk');
+    }
+    if(p.kind === 'ghostForm'){
+      // 語部紡: 霊体の間は攻撃力が下がる
+      return flags.ghost ? 1 - (p.atkDown || 0) : 1;
+    }
     return 1;
   }
   function combatAtk(id){
     const statusMult = statusStatMult(playerStatusEffects[id], 'atkBuff', 'atkDebuff');
-    return Math.max(1, Math.round(liverAtk(id) * activeCombatAtkMult(id) * contractStatMult(id, 'atk') * angelAtkMult() * openingFirstActionMult(id) * cycleStatMult(id, 'atk') * produceAtkMult(id) * partyBuffAtkMult() * frontLeaderAtkMult() * statusMult));
+    return Math.max(1, Math.round((liverAtk(id) + defToAtkBonus(id)) * activeCombatAtkMult(id) * contractStatMult(id, 'atk') * battleBuffMult(id, 'atk') * angelAtkMult() * openingFirstActionMult(id) * cycleStatMult(id, 'atk') * produceAtkMult(id) * partyBuffAtkMult() * frontLeaderAtkMult() * statusMult));
+  }
+
+  /* リゼ・ヘルエスタ「文武両道人望ゲキアツプリンセス」: 自分の防御力の一部が攻撃力に加算される。 */
+  function defToAtkBonus(id){
+    const p = equippedPassive(id);
+    if(!p || p.kind !== 'defToAtk') return 0;
+    return Math.round(liverDefStat(id) * (p.ratio || 0));
   }
 
   /* パーティの先頭(編成1番目)が生存中の風楽奏斗なら、味方全員にかかる攻撃力倍率。 */
@@ -8718,6 +8762,206 @@
     return 0;
   }
 
+  /* 葛葉「俺の無敵に勝てるわけねぇだろオォ!!!」: 戦闘中1度、自分が戦闘不能になるダメージを無効化し、
+   * 敵の行動が終わったあとに通常攻撃の数倍のダメージで反撃する(flushLethalCounters)。 */
+  let pendingLethalCounters = [];
+  function applyLethalNullifyCounter(liverId, dmg){
+    if(!inCombat || dmg <= 0) return dmg;
+    const ls = liverState(liverId);
+    if(!ls || ls.hp <= 0 || dmg < ls.hp || !hasPassiveKind(liverId, 'lethalNullifyCounter')) return dmg;
+    const flags = passiveFlags(liverId);
+    if(flags.lethalUsed) return dmg;
+    flags.lethalUsed = true;
+    pendingLethalCounters.push({ id: liverId });
+    queuePassiveLog(`${liverDef(liverId).name}のパッシブ「${equippedPassive(liverId).name}」が発動！ 致命の一撃が無かったことになった！`, 'reward');
+    return 0;
+  }
+  function flushLethalCounters(){
+    const queue = pendingLethalCounters;
+    pendingLethalCounters = [];
+    if(!inCombat || !combatEnemy) return;
+    queue.forEach(c=>{
+      if(combatEnemyHp <= 0) return;
+      const ls = liverState(c.id);
+      const p = equippedPassive(c.id);
+      if(!ls || ls.hp <= 0 || !p || p.kind !== 'lethalNullifyCounter') return;
+      const dmg = Math.max(1, Math.round((combatAtk(c.id) - effectiveEnemyDef()) * (p.mult || 3)) + rnd(-1,2));
+      combatEnemyHp -= dmg;
+      lastDamagerId = c.id;
+      const drained = applyOnHitMpDrain(c.id, dmg);
+      pushLog(`${liverDef(c.id).name}の反撃！ ${combatEnemy.name}に ${dmg} の大ダメージ！${drained > 0 ? ` (MP+${drained})` : ''}`, 'reward', true);
+    });
+  }
+
+  /* 鈴原るる「理不尽な死を楽しめ」: 戦闘中1度、戦闘不能になるダメージを受けたときHP1で耐え、以後は攻撃力・防御力が上がる。
+   * 戻り値はHP1を残す分に減らしたダメージ。 */
+  function applyAbsurdSurvive(liverId, dmg){
+    if(!inCombat || dmg <= 0) return dmg;
+    const ls = liverState(liverId);
+    if(!ls || ls.hp <= 0 || dmg < ls.hp || !hasPassiveKind(liverId, 'absurdSurvive')) return dmg;
+    const flags = passiveFlags(liverId);
+    if(flags.joyUsed) return dmg;
+    flags.joyUsed = true;
+    flags.joy = true;
+    const p = equippedPassive(liverId);
+    queuePassiveLog(`${liverDef(liverId).name}のパッシブ「${p.name}」が発動！ 理不尽な死さえ楽しんで、HP1で踏みとどまった！ 攻撃力・防御力が${Math.round((p.atk || 0) * 100)}%上がった！`, 'reward');
+    return Math.max(0, ls.hp - 1);
+  }
+
+  /* 椎名唯華「にじさんじ運ゲーマーズ」: 戦闘開始時にダイスを振る。見せ方は1個だが、内部は2個振って大きい方を採用する(高い目が出やすい)。
+   * 出目の効果は戦闘終了まで続く(battleBuff)。 */
+  const DICE_LUCK_TABLE = {
+    1: { text:'……何も起きなかった。' },
+    2: { self:{atk:0.2}, text:'椎名の攻撃力+20%！' },
+    3: { party:{def:0.1}, text:'パーティ全員の防御力+10%！' },
+    4: { party:{atk:0.1}, text:'パーティ全員の攻撃力+10%！' },
+    5: { party:{atk:0.15, def:0.1}, text:'パーティ全員の攻撃力+15%・防御力+10%！' },
+    6: { party:{atk:0.25, def:0.2}, text:'大当たり！ パーティ全員の攻撃力+25%・防御力+20%！' }
+  };
+  function applyDiceLuck(holderId, p){
+    const n = Math.max(1 + Math.floor(Math.random() * 6), 1 + Math.floor(Math.random() * 6));
+    const row = DICE_LUCK_TABLE[n];
+    passiveFlags(holderId).dice = n;
+    if(row.self) addBattleBuff(holderId, row.self.atk, row.self.def);
+    const recipients = [];
+    if(row.party){
+      alivePartyIds().forEach(mid=>{
+        addBattleBuff(mid, row.party.atk, row.party.def);
+        recipients.push(mid);
+      });
+    }
+    pushLog(`${liverDef(holderId).name}のパッシブ「${p.name}」が発動！ ダイスを振った……出目は【${n}】！ ${row.text}`, n >= 5 ? 'reward' : 'system', true);
+    recipients.forEach(mid=>{ if(mid !== holderId) notifyPositiveEffect(mid, holderId, false); });
+  }
+
+  /* 雪城眞尋「優勝請負人」: ボス・門番との戦闘開始時、味方全員の攻撃力・防御力が戦闘終了まで上がる。 */
+  function applyBossPartyBuff(holderId, p){
+    if(!combatEnemy || !combatEnemy.boss) return;
+    const ids = alivePartyIds();
+    ids.forEach(mid=> addBattleBuff(mid, p.atk, p.def));
+    pushLog(`${liverDef(holderId).name}のパッシブ「${p.name}」が発動！ 強敵を前に、優勝請負人が場を盛り上げた！ パーティ全員の攻撃力・防御力が${Math.round((p.atk || 0) * 100)}%上がった！`, 'system', true);
+    ids.forEach(mid=>{ if(mid !== holderId) notifyPositiveEffect(mid, holderId, false); });
+  }
+
+  /* 戌亥とこ「つよつよケルベロス」: 通常攻撃のあと、バンが自分に1ターンのバフを付与し、ケンが自分のHPを少し回復する。 */
+  function afterNormalAttackPassives(liverId){
+    const p = equippedPassive(liverId);
+    if(!p || p.kind !== 'cerberusPair') return;
+    const ls = liverState(liverId);
+    if(!ls || ls.hp <= 0) return;
+    const b = p.buffs[Math.floor(Math.random() * p.buffs.length)];
+    const map = statusEffectsMapFor(liverId);
+    const parts = [];
+    if(b.atk){ applyStatusEffect(map, 'atkBuff', b.atk, 1, true); parts.push(`攻撃力+${Math.round(b.atk * 100)}%`); }
+    if(b.def){ applyStatusEffect(map, 'defBuff', b.def, 1, true); parts.push(`防御力+${Math.round(b.def * 100)}%`); }
+    const steps = Math.round(((p.healMax || 0) - (p.healMin || 0)) * 100);
+    const pct = (p.healMin || 0) + Math.floor(Math.random() * (steps + 1)) / 100;
+    const before = ls.hp;
+    ls.hp = Math.min(ls.maxHp, ls.hp + Math.max(1, Math.round(ls.maxHp * pct)));
+    const gained = ls.hp - before;
+    pushLog(`${liverDef(liverId).name}のパッシブ「${p.name}」が発動！ バンが吠えて${parts.join('・')}(1ターン)${gained > 0 ? `、ケンが傷を舐めてHPが${gained}回復した` : ''}！`, 'system', true);
+  }
+
+  /* アンジュ・カトリーナ「公式美少女錬金術師」: ラウンド開始時、HPを支払って、同じ分だけ生存中の味方全員に等分したMPを渡す。 */
+  function applyAlchemyExchange(holderId, p, alive){
+    const ls = liverState(holderId);
+    if(!ls || ls.maxHp <= 0 || ls.hp / ls.maxHp < (p.hpMinRatio || 0.5)) return;
+    if(alive.every(id=>{ const m = liverState(id); return m.mp >= m.maxMp; })) return;
+    const cost = Math.min(ls.hp - 1, Math.max(1, Math.round(ls.maxHp * (p.costRatio || 0))));
+    if(cost <= 0) return;
+    ls.hp -= cost;
+    const each = Math.max(1, Math.round(cost / alive.length));
+    const gained = [];
+    alive.forEach(id=>{
+      const m = liverState(id);
+      const before = m.mp;
+      m.mp = Math.min(m.maxMp, m.mp + each);
+      if(m.mp > before) gained.push(id);
+    });
+    pushLog(`${liverDef(holderId).name}のパッシブ「${p.name}」が発動！ HPを${cost}支払い、等価交換でパーティのMPが${each}ずつ回復した！`, 'system', true);
+    gained.forEach(id=>{ if(id !== holderId) notifyPositiveEffect(id, holderId, true); });
+  }
+
+  /* 愛園愛美「歩く姿はセンシティブ」: 行動のたびに、味方全員のHPが少し回復する。 */
+  function healPartyAfterAction(holderId, p){
+    const healed = [];
+    alivePartyIds().forEach(id=>{
+      const m = liverState(id);
+      const before = m.hp;
+      m.hp = Math.min(m.maxHp, m.hp + Math.max(1, Math.round(m.maxHp * (p.ratio || 0))));
+      if(m.hp > before) healed.push(id);
+    });
+    if(!healed.length) return;
+    pushLog(`${liverDef(holderId).name}のパッシブ「${p.name}」が発動！ 色気に当てられて、パーティのHPが回復した！`, 'system', true);
+    healed.forEach(id=>{ if(id !== holderId) notifyPositiveEffect(id, holderId, false); });
+  }
+
+  /* 夢月ロア「ハン↑ムラビ↓法↑典↓」: 敵の攻撃でパーティの誰かが受けた状態異常・デバフを、同じ内容で敵にも付与する。
+   * ボス・門番には、毒の効果量が半分になり、行動不能・沈黙は短くなる。 */
+  const MIRROR_DEBUFF_TYPES = ['poison', 'stun', 'silence', 'atkDebuff', 'defDebuff'];
+  function mirrorDebuffToEnemy(type, amount, duration){
+    if(!inCombat || !combatEnemy || combatEnemyHp <= 0 || MIRROR_DEBUFF_TYPES.indexOf(type) < 0) return;
+    const holderId = state.party.find(id=>{
+      const ls = liverState(id);
+      return ls && ls.hp > 0 && hasPassiveKind(id, 'debuffMirror');
+    });
+    if(!holderId) return;
+    const p = equippedPassive(holderId);
+    let amt = amount, dur = duration;
+    if(combatEnemy.boss){
+      if(type === 'poison') amt = amount * (p.bossPoisonMult || 0.5);
+      if(type === 'stun' || type === 'silence') dur = Math.min(duration, p.bossMaxTurns || 1);
+    }
+    if(!applyStatusEffect(statusEffectsMapFor('enemy'), type, amt, dur, true)) return;
+    pushLog(`${liverDef(holderId).name}のパッシブ「${p.name}」が発動！ やられたことは、やり返す！ ${combatEnemy.name}にも「${statusEffectLabel(type)}」が付与された。`, 'reward', true);
+  }
+
+  /* 語部紡「しんでいますが 元気です」: 生存→霊体→(消滅して)戦闘不能、という流れで状態が変わる。
+   * 霊体の間は内部的にはHP0のまま(他のスキルからは「戦闘不能」に見えるので、ターゲット・回復・バフの対象に自然に入らない)。
+   * 例外は「行動順に含める」「全滅判定に含める」の2点だけ。 */
+  function isGhost(id){
+    return inCombat && !!(combatPassiveFlags[id] && combatPassiveFlags[id].ghost);
+  }
+  function tryStartGhost(id){
+    const p = equippedPassive(id);
+    if(!inCombat || !p || p.kind !== 'ghostForm') return false;
+    const f = passiveFlags(id);
+    if(f.ghostUsed) return false;
+    f.ghostUsed = true;
+    f.ghost = true;
+    f.ghostActs = 0;
+    playerStatusEffects[id] = {};
+    liverState(id).hp = 0;
+    pushLog(`${liverDef(id).name}が倒れた……と思いきや、パッシブ「${p.name}」が発動！ 霊体になって${p.rounds || 2}ラウンドの間、戦い続ける！`, 'reward');
+    return true;
+  }
+  /* 霊体のまま、規定の回数行動し終えたら霊体が消える(通常の戦闘不能の処理に入る)。 */
+  function expireGhosts(){
+    if(!inCombat || combatEnemyHp <= 0) return;
+    state.party.forEach(id=>{
+      if(!isGhost(id)) return;
+      const f = passiveFlags(id);
+      const p = equippedPassive(id);
+      if((f.ghostActs || 0) < (p.rounds || 2)) return;
+      f.ghost = false;
+      pushLog(`${liverDef(id).name}の霊体が薄れて、消えていく……。`, 'danger', true);
+      checkLiverKO(id);
+    });
+  }
+  /* 霊体のまま敵を倒して勝利したら、HP1で復活する。 */
+  function reviveGhostsOnVictory(){
+    state.party.forEach(id=>{
+      if(!isGhost(id)) return;
+      const p = equippedPassive(id);
+      passiveFlags(id).ghost = false;
+      liverState(id).hp = 1;
+      pushLog(`${liverDef(id).name}は霊体のまま勝利をつかんだ！ 「${p.name}」と、HP1で復活した！`, 'reward', true);
+    });
+  }
+  function ghostUselessSkill(skill){
+    return skill.kind === 'heal' || !!(skill.effects && skill.effects.length && skill.effects.every(e=>e.type === 'heal'));
+  }
+
   /* 加賀美ハヤト「加賀美インダストリアル代表取締役」: 味方が受けるダメージの一部を肩代わりする。
    * 戻り値は対象本人から差し引くダメージ量。肩代わり分は、防御力を参照する通常攻撃の場合に限り、
    * ハヤト本人が直接攻撃された場合と同じ割合(防御力の差)で軽減してから受ける。 */
@@ -8816,6 +9060,7 @@
     if(p.kind === 'pocketPet') tryPocketPet(liverId, p);
     if(p.kind === 'sealEnemyTurn') trySealEnemyTurn(liverId, p);
     if(p.kind === 'dreamCharge') advanceDreamCharge(liverId, p, enemyHpBefore);
+    if(p.kind === 'actionPartyHeal') healPartyAfterAction(liverId, p);
     triggerAllyFollowUps(liverId, enemyHpBefore);
   }
 
@@ -9008,6 +9253,10 @@
         pushLog(`${liverDef(id).name}のパッシブ「${p.name}」が発動！ 桜の花びらがパーティを包み込んだ！`, 'system', true);
       } else if(p.kind === 'contractSacrifice'){
         applyContractSacrifice(id, p);
+      } else if(p.kind === 'diceLuck'){
+        applyDiceLuck(id, p);
+      } else if(p.kind === 'bossPartyBuff'){
+        applyBossPartyBuff(id, p);
       } else if(p.kind === 'morningGreeting'){
         // 本間ひまわり「おはござ」: パーティ全員のMPが回復し、数ターンの間、攻撃力が上がる
         const boosted = [];
@@ -9258,6 +9507,8 @@
         }
       } else if(p.kind === 'angelCleanse'){
         applyAngelRoundStart(holderId, p, alive);
+      } else if(p.kind === 'alchemyExchange'){
+        applyAlchemyExchange(holderId, p, alive);
       }
     });
     // 夕陽リリ「未来人」: 戦闘不能中のラウンド開始ごとに復帰までのカウントを進め、0になったら復帰させる
@@ -10370,6 +10621,7 @@
     playerStatusEffects = {};
     combatPassiveFlags = {};
     pendingCounters = [];
+    pendingLethalCounters = [];
     pendingPassiveLogs = [];
     usedAttackTypes = {};
     lastHit = null;
@@ -10413,7 +10665,7 @@
     return state.party.filter(id=>liverState(id) && liverState(id).hp > 0);
   }
   function isPartyWiped(){
-    return alivePartyIds().length === 0;
+    return alivePartyIds().length === 0 && !state.party.some(isGhost); // 霊体が残っている間は全滅ではない
   }
 
   function chooseFight(){
@@ -10432,7 +10684,7 @@
    */
   /* 通常攻撃1回(会心判定・武器の属性付与・MP吸収込み)。通常のターン行動と、
    * 戦闘開始時の先制攻撃(三枝明那)の両方から使う。 */
-  function performNormalAttack(liverId, powerMult){
+  function performNormalAttackCore(liverId, powerMult){
     const name = liverDef(liverId).name;
     registerAttackType(liverId, 'normal');
     const tarot = tarotMods(liverId);
@@ -10477,6 +10729,11 @@
     pushLog(`${name}の攻撃！ ${combatEnemy.name}に ${dmg} のダメージ。${drainSuffix(dmg)}`, 'combat', true);
   }
 
+  function performNormalAttack(liverId, powerMult){
+    performNormalAttackCore(liverId, powerMult);
+    afterNormalAttackPassives(liverId); // 戌亥とこ: バンとケンの追い打ち
+  }
+
   function playerTurnActionInner(liverId, silenced){
     const ls = liverState(liverId);
     const name = liverDef(liverId).name;
@@ -10484,7 +10741,7 @@
     const pool = [{action:null, weight: atkRate}];
     if(!silenced){
       actions.forEach(a=>{
-        if(a.rate > 0 && ls.mp >= a.skill.mpCost) pool.push({action:a.skill, weight:a.rate});
+        if(a.rate > 0 && ls.mp >= a.skill.mpCost && !(isGhost(liverId) && ghostUselessSkill(a.skill))) pool.push({action:a.skill, weight:a.rate});
       });
     }
     const chosen = weightedPick(pool);
@@ -10620,6 +10877,8 @@
     dmg = applyIncomingDamagePassives(liverId, dmg);
     dmg -= applyDamageShare(liverId, dmg, !!defBased);
     dmg = applyDreamNullify(liverId, dmg);
+    dmg = applyLethalNullifyCounter(liverId, dmg);
+    dmg = applyAbsurdSurvive(liverId, dmg);
     const hpBefore = ls.hp;
     ls.hp = Math.max(0, ls.hp - dmg);
     onLiverDamaged(liverId, dmg);
@@ -10643,7 +10902,16 @@
     combatEnemy.turnCount = (combatEnemy.turnCount||0) + 1;
     state.party.forEach(id=>{ if(combatPassiveFlags[id]) combatPassiveFlags[id].shieldedHit = false; }); // 前の行動の身代わり(月ノ美兎)を持ち越さない
     let target = pickRandomAliveTarget();
-    if(!target) return; // 全滅済み(念のため)
+    if(!target){
+      // 全滅済み(念のため)。語部の霊体だけが残っている間は、敵は霊体を捉えられず何もできない
+      if(state.party.some(isGhost)) pushLog(`${combatEnemy.name}は霊体を捉えられない……！`, 'system', true);
+      return;
+    }
+    const enemySilenced = !!(combatEnemy.statusEffects && combatEnemy.statusEffects.silence);
+    if(enemySilenced && combatEnemy.charging){
+      combatEnemy.charging = null;
+      pushLog(`${combatEnemy.name}は沈黙して、溜めていた力が霧散した！`, 'system', true);
+    }
     target = applyCoverRedirect(target);
     const targetName = liverDef(target).name;
 
@@ -10659,7 +10927,11 @@
     }
 
     const skills = combatEnemy.skills || [];
-    const triggered = skills.find(s => s.everyNTurns && combatEnemy.turnCount % s.everyNTurns === 0);
+    let triggered = skills.find(s => s.everyNTurns && combatEnemy.turnCount % s.everyNTurns === 0);
+    if(triggered && enemySilenced){
+      pushLog(`${combatEnemy.name}は沈黙していて、技を出せない！`, 'system', true);
+      triggered = null;
+    }
     if(triggered){
       if(triggered.effects){
         // 新方式: 複合効果スキル。このターンは他の行動を取らず、効果を順に解決する。
@@ -10698,7 +10970,12 @@
   }
 
   function enemyTurnDamage(){
-    if(combatEnemy && combatEnemy.sealPending){
+    if(combatEnemy && !combatEnemy.sealPending && combatEnemy.statusEffects && combatEnemy.statusEffects.stun){
+      // 行動不能(夢月ロアの返報など): 敵の行動を1回飛ばす。溜めていた技も中断される
+      combatEnemy.turnCount = (combatEnemy.turnCount || 0) + 1;
+      combatEnemy.charging = null;
+      pushLog(`${combatEnemy.name}は行動不能で、動けない！`, 'system', true);
+    } else if(combatEnemy && combatEnemy.sealPending){
       // 雨森小夜「網走刑務所」: 封じられた行動はスキップする(ターン数は進むので、敵の技の周期はそのまま進む)
       combatEnemy.sealPending = false;
       combatEnemy.turnCount = (combatEnemy.turnCount || 0) + 1;
@@ -10709,9 +10986,15 @@
     if(!combatEnemy) return; // 反撃等で戦闘が終了した場合は何もしない
     flushPendingCounters();
     flushPassiveLogs();
+    flushLethalCounters();
     tickStatusEffects(combatEnemy.statusEffects,
       (type, eff)=>{
-        if(type === 'regen'){
+        if(type === 'poison' && combatEnemyHp > 0){
+          // 敵が受けた毒(夢月ロアの返報など)。ボス・門番も含め、最大HPの割合でダメージを受ける
+          const dmg = Math.max(1, Math.round(combatEnemy._maxHp * eff.amount));
+          combatEnemyHp -= dmg;
+          pushLog(`${combatEnemy.name}は毒のダメージを受けた。(-${dmg})`, 'reward', true);
+        } else if(type === 'regen'){
           const heal = Math.max(1, Math.round(combatEnemy._maxHp * eff.amount));
           combatEnemyHp = Math.min(combatEnemy._maxHp, combatEnemyHp + heal);
           pushLog(`${combatEnemy.name}は自身の傷を癒やした。(+${heal})`, 'system', true);
@@ -10725,6 +11008,8 @@
 
   function checkLiverKO(liverId){
     if(liverState(liverId).hp <= 0){
+      if(isGhost(liverId)) return; // 霊体の間は、まだ「死」を迎えていない
+      if(tryStartGhost(liverId)) return; // 語部紡: 生存→霊体。死の処理(藤士郎の復活など)は霊体が消えたときに初めて走る
       if(tryReviveOnce(liverId)) return;
       playLiverDialogue(liverId, 'death', combatDialogueFired);
       pushLog(`${liverDef(liverId).name}が倒れた……！`, 'danger');
@@ -10786,8 +11071,12 @@
       for(const id of state.party){
         if(!inCombat || combatPhase !== 'auto') return;
         if(combatEnemyHp <= 0) break; // 開幕の先制攻撃などで既に倒していた場合
-        if(liverState(id).hp <= 0) continue; // 戦闘不能者はスキップ
+        if(liverState(id).hp <= 0 && !isGhost(id)) continue; // 戦闘不能者はスキップ(語部の霊体だけは行動する)
         playerTurnAction(id);
+        if(isGhost(id)){
+          passiveFlags(id).ghostActs = (passiveFlags(id).ghostActs || 0) + 1;
+          liverState(id).hp = 0; // 霊体はHPを持たない(回復スキル等で生き返らないよう戻しておく)
+        }
         notifyAllyActed(id);
         render();
         if(combatEnemyHp <= 0) break;
@@ -10797,6 +11086,7 @@
       }
 
       if(combatEnemyHp <= 0){
+        reviveGhostsOnVictory(); // 語部紡: 霊体のまま勝ったらHP1で復活(経験値の分配より前に済ませる)
         playLiverDialogue(lastDamagerId, 'victory', combatDialogueFired);
         if(combatEnemy.isColosseum){
           await resolveColosseumVictory();
@@ -10885,6 +11175,7 @@
 
       enemyTurnDamage();
       render();
+      expireGhosts();
       if(checkPartyDefeated()) return;
       if(combatEnemyHp > 0){
         applyRoundEndPassives();
@@ -11243,6 +11534,7 @@
     const duration = type==='poison' ? 3 : 2;
     applyStatusEffect(statusEffectsMapFor(target), type, amount, duration, false);
     pushLog(`ミミックの奇襲！ ${liverDef(target).name}に「${statusEffectLabel(type)}」が問答無用で刻まれた！`, 'danger', true);
+    mirrorDebuffToEnemy(type, amount, duration); // 夢月ロアの返報
     render(); // startCombat()内で既に一度描画済みだが、その後に追加したこの奇襲ログ・状態異常を画面に反映するため再描画する
   }
 
@@ -14829,7 +15121,11 @@
     const angelChip = (ls && ls.hp > 0 && angelAtkMult() > 1)
       ? resourceChip('halo', `天使の癒し:このラウンドの攻撃力+${Math.round((angelAtkMult() - 1) * 100)}%`, {})
       : '';
-    return barrierChip + contractChip + angelChip + renderOwnPassiveChips(id);
+    // 椎名のダイス・眞尋のボス戦バフ: 戦闘中ずっと続くバフを、受けているメンバー全員のアイコン行に出す
+    const buffChip = bf.battleBuff
+      ? resourceChip('rising', `戦闘中バフ:攻撃力+${Math.round((bf.battleBuff.atk || 0) * 100)}%・防御力+${Math.round((bf.battleBuff.def || 0) * 100)}%(戦闘終了まで)`, {awaken:true})
+      : '';
+    return barrierChip + contractChip + angelChip + buffChip + renderOwnPassiveChips(id);
   }
   function renderOwnPassiveChips(id){
     const p = equippedPassive(id);
@@ -14908,6 +15204,21 @@
       if(flags.comebackBoost) return resourceChip('awaken', `復帰済み:攻撃力+${Math.round((p.atk||0)*100)}%`, {awaken:true});
       return resourceChip('clock', flags.comebackUsed ? '復帰:使用済み' : '復帰:待機中(戦闘中1回)', {dim:true});
     }
+    if(p.kind === 'lethalNullifyCounter'){
+      const used = !!flags.lethalUsed;
+      return resourceChip('shield', used ? '無敵:使用済み' : '無敵:待機中(致死ダメージを1度だけ無効化して反撃)', {dim:used});
+    }
+    if(p.kind === 'diceLuck' && flags.dice){
+      return resourceChip('dice', `ダイスの出目【${flags.dice}】: ${DICE_LUCK_TABLE[flags.dice].text}`, {count:flags.dice, awaken:flags.dice === 6});
+    }
+    if(p.kind === 'ghostForm'){
+      if(flags.ghost) return resourceChip('ghost', `霊体:あと${Math.max(0, (p.rounds || 2) - (flags.ghostActs || 0))}回行動できる(攻撃力-${Math.round((p.atkDown || 0) * 100)}%・狙われない)`, {count:Math.max(0, (p.rounds || 2) - (flags.ghostActs || 0)), awaken:true});
+      return resourceChip('ghost', flags.ghostUsed ? '霊体:使用済み' : '霊体:待機中(戦闘不能になっても2ラウンド戦える)', {dim:true});
+    }
+    if(p.kind === 'absurdSurvive'){
+      if(flags.joy) return resourceChip('star', `理不尽な死を楽しんだ:攻撃力+${Math.round((p.atk || 0) * 100)}%・防御力+${Math.round((p.def || 0) * 100)}%`, {awaken:true});
+      return resourceChip('star', '理不尽な死:待機中(致死ダメージをHP1で耐える)', {dim:true});
+    }
     if(p.kind === 'consecutiveBattleExp'){
       return resourceChip('book', `連続戦闘${studyStreak}回:獲得経験値+${Math.round(Math.min(p.maxBonus||0, studyStreak*(p.perBattle||0))*100)}%`, {count:studyStreak, dim:studyStreak === 0});
     }
@@ -14921,7 +15232,7 @@
       const hpPct = ls.maxHp>0 ? Math.round(ls.hp/ls.maxHp*100) : 0;
       const mpPct = ls.maxMp>0 ? Math.round(ls.mp/ls.maxMp*100) : 0;
       return `
-        <div class="party-compact-row${ls.hp<=0?' ko':''}">
+        <div class="party-compact-row${ls.hp<=0 && !isGhost(id)?' ko':''}">
           <span class="party-compact-chip" style="background:${def.color};"></span>
           <span class="party-compact-name">${esc(def.name)}<span class="party-compact-lv">Lv.${jobProgressFor(id).level}</span></span>
           <span class="party-compact-bars">
@@ -14929,7 +15240,7 @@
             <span class="mini-bar-track"><span class="mini-bar-fill mp" style="width:${mpPct}%;"></span></span>
             ${renderStatusEffectChips(playerStatusEffects[id], renderPassiveResourceChips(id))}
           </span>
-          <span class="party-compact-hp">${ls.hp<=0?'戦闘不能':`${ls.hp}/${ls.maxHp}`}</span>
+          <span class="party-compact-hp">${isGhost(id)?'霊体':(ls.hp<=0?'戦闘不能':`${ls.hp}/${ls.maxHp}`)}</span>
         </div>`;
     }).join('');
   }
