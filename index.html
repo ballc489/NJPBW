@@ -6045,7 +6045,12 @@
     panda:   '<circle cx="12" cy="13.5" r="7"/><circle cx="6.3" cy="6.8" r="3"/><circle cx="17.7" cy="6.8" r="3"/>',
     baseball:'<circle cx="12" cy="12" r="9.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M7 5 C9 9 9 15 7 19 M17 5 C15 9 15 15 17 19" fill="none" stroke="currentColor" stroke-width="1.8"/>',
     card:    '<rect x="6" y="2.5" width="12" height="19" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 7 L15 12 L12 17 L9 12 Z"/>',
-    lock:    '<rect x="5" y="11" width="14" height="10" rx="1.5"/><path d="M8 11 V7.5 a4 4 0 0 1 8 0 V11" fill="none" stroke="currentColor" stroke-width="2"/>'
+    lock:    '<rect x="5" y="11" width="14" height="10" rx="1.5"/><path d="M8 11 V7.5 a4 4 0 0 1 8 0 V11" fill="none" stroke="currentColor" stroke-width="2"/>',
+    door:    '<path fill-rule="evenodd" d="M5 3 H19 V21 H5 Z M14.5 11 H16.5 V13 H14.5 Z"/>',
+    sake:    '<path d="M10 2 H14 V6 C17 7.5 18 10 18 13 V19 C18 20.7 16.7 22 15 22 H9 C7.3 22 6 20.7 6 19 V13 C6 10 7 7.5 10 6 Z"/>',
+    moon:    '<path d="M20 14.5 A8.5 8.5 0 1 1 9.5 4 A7 7 0 0 0 20 14.5 Z"/>',
+    star:    '<path d="M12 2 L14.8 8.8 L22 9.3 L16.5 14 L18.2 21 L12 17.2 L5.8 21 L7.5 14 L2 9.3 L9.2 8.8 Z"/>',
+    halo:    '<ellipse cx="12" cy="5.5" rx="6.5" ry="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 10 L19 21 H5 Z"/>'
   };
   function resourceChip(iconKey, title, opts){
     const o = opts || {};
@@ -6685,6 +6690,16 @@
    *   kind:'sealEnemyTurn'          自身の行動終了時にchanceの確率で敵の次の行動を1ターン封じる(各戦闘maxPerBattle回まで)
    *   kind:'pocketPet'              自身の行動後、chanceの確率でペットが敵を攻撃する(攻撃力のratio、防御無視。HPがrageHpRatio以下ならrageRatio)
    *   kind:'sakuraBarrier'          戦闘開始時にパーティ全員へバリアを付与する(被ダメージ-reduce、hits回被弾すると壊れる)
+   *   --- 以下は5バッチ目(liver_41〜50)の専用パッシブ ---
+   *   kind:'contractSacrifice'      戦闘開始時、自分以外でHPがcostRatio以上ある味方の最大HPcostRatio分を失わせ(HPは1未満にならない)、代償を払った味方の攻撃力atk・防御力defを戦闘終了まで上げる。失わせたHP合計のhealRatio分を自分が回復する
+   *   kind:'drunkStack'             ラウンド開始ごとに酔いが1段階進み(最大maxStages)、1段階ごとに攻撃力+perStageAtk・防御力-perStageDef(戦闘終了でリセット)
+   *   kind:'giantForm'              戦闘中、攻撃力にatk加算し、攻撃集中率にaggro加算する(巨大化)
+   *   kind:'dreamNullify'           戦闘中1度だけ、パーティの誰かが戦闘不能になる(致死の)ダメージを受けるとき、そのダメージを無効化する
+   *   kind:'dreamCharge'            自分が行動するたびに夢が1溜まり(最大maxStacks)、満タンの次の行動(敵にダメージを与える行動)の攻撃力がpower倍になって夢が0に戻る
+   *   kind:'angelCleanse'           ラウンド開始時、状態異常(毒/行動不能/沈黙)の味方がいれば全員解除して解除人数×healPerCuredのHP回復。いなければ全員の攻撃力をnoAilmentAtk分1ターン上げる
+   *   kind:'multiHitNormal'         通常攻撃がhits回に分かれる(1回あたり 攻撃力×hitRatio − 敵防御×hitDefRatio)。戦闘中は防御力-defDown
+   *   kind:'comebackReturn'         戦闘中1度、戦闘不能のdelayRoundsラウンド後にHP hpRatioで復帰し、戦闘終了まで攻撃力+atk。復帰時に味方全員のHPがpartyHeal回復する
+   *   kind:'morningGreeting'        戦闘開始時、パーティ全員のMPがmpRatio回復し、turnsターンの間、全員の攻撃力がatk上昇する
    * --------------------------------------------------------------- */
   const COSTUME_DEFS = {
     liver_1: [
@@ -7006,80 +7021,80 @@
     ],
     liver_41: [
       {key:'default', name:'通常衣装(でびでび・でびる専用)',
-        passive:{name:'人間は草のようなもの', kind:'lowEnemyHpBoost', threshold:0.3, mult:1.2, always:false,
-          desc:'敵の残りHPが30%以下の間、自分の与ダメージが20%上昇する。'}},
+        passive:{name:'異界の扉が開かれた', kind:'contractSacrifice', costRatio:0.15, atk:0.30, def:0.30, healRatio:0.5, always:false,
+          desc:'戦闘開始時に、自分以外の味方のうち、HPが最大HPの15%以上ある人が最大HPの15%を失う(HPは1未満にならない)。代償を支払った味方は、戦闘終了まで攻撃力・防御力が30%上昇する。さらに、味方が失ったHPの合計の50%分、自分のHPが回復する。'}},
       {key:'common', name:'共通衣装',
         passive:{name:'共通衣装スキル(仮)', kind:'coverAlly', threshold:0.3, always:false,
           desc:'(仮設定・後日差し替え予定) 味方のHPが30%以下の時、その味方への攻撃を代わりに引き受ける。'}}
     ],
     liver_42: [
       {key:'default', name:'通常衣装(竜胆尊専用)',
-        passive:{name:'世の中そんなに甘くはない', kind:'lowHpMitigate', threshold:0.3, mult:0.75, always:false,
-          desc:'自身のHPが30%以下のとき、被ダメージが25%軽減される。'}},
+        passive:{name:'飲まんという選択肢があるのか？', kind:'drunkStack', perStageAtk:0.10, perStageDef:0.05, maxStages:3, always:false,
+          desc:'ラウンド開始ごとに酔いが1段階進む(最大3段階)。1段階ごとに、自身の攻撃力が10%上昇し、防御力が5%低下する(最大で攻撃力+30%・防御力-15%、戦闘終了でリセット)。'}},
       {key:'common', name:'共通衣装',
         passive:{name:'共通衣装スキル(仮)', kind:'randomAllyBoon', chance:0.18, healRatio:0.15, always:false,
           desc:'(仮設定・後日差し替え予定) 戦闘中、毎ラウンド18%の確率で味方の誰かのHPが15%回復する。'}}
     ],
     liver_43: [
       {key:'default', name:'通常衣装(黒井しば専用)',
-        passive:{name:'おけしば！', kind:'allyActionStack', perStack:0.05, maxStacks:6, always:true,
-          desc:'常時、仲間が行動するたびに攻撃力が少しずつ上昇していく(戦闘終了でリセット、最大+30%)。'}},
+        passive:{name:'世にも珍しい喋れる犬', kind:'lootBonus', dropRateMult:1.0, goldMult:1.15, always:true,
+          desc:'常時、ダンジョンで得られるゴールドが15%増加する。'}},
       {key:'common', name:'共通衣装',
         passive:{name:'共通衣装スキル(仮)', kind:'lowHpMitigate', threshold:0.3, mult:0.8, always:false,
           desc:'(仮設定・後日差し替え予定) 自身のHPが30%以下のとき、被ダメージが20%軽減される。'}}
     ],
     liver_44: [
       {key:'default', name:'通常衣装(矢車りね専用)',
-        passive:{name:'立てば芍薬　座れば牡丹　喋る姿はラフレシア', kind:'lootBonus', dropRateMult:1.25, goldMult:1.25, always:true,
-          desc:'常時、ダンジョンでのアイテムドロップ率とゴールド獲得量が25%上昇する。'}},
+        passive:{name:'身長：可変', kind:'giantForm', atk:0.25, aggro:0.30, always:false,
+          desc:'戦闘中は巨大化して、攻撃力が25%上昇する。その代わり、的が大きく敵に狙われやすくなる(攻撃集中率+30%)。'}},
       {key:'common', name:'共通衣装',
         passive:{name:'共通衣装スキル(仮)', kind:'statMult', stat:'atk', mult:1.2, always:true,
           desc:'(仮設定・後日差し替え予定) 常時、攻撃力が20%上昇する。'}}
     ],
     liver_45: [
       {key:'default', name:'通常衣装(ベルモンド・バンデラス専用)',
-        passive:{name:'100はもうゼロだから。100からがスタートだから', kind:'allyDownRage', mult:1.3, always:false,
-          desc:'味方が戦闘不能になった瞬間、以後の自分の攻撃力が30%上昇する(1戦闘に1度)。'}},
+        passive:{name:'夢の世界の住人', kind:'dreamNullify', always:false,
+          desc:'戦闘中1度だけ、パーティの誰かが戦闘不能になるダメージを受けるとき、夢の力でそのダメージを無効化する(致死ダメージでない攻撃には発動しない)。'}},
       {key:'common', name:'共通衣装',
         passive:{name:'共通衣装スキル(仮)', kind:'statMult', stat:'def', mult:1.2, always:true,
           desc:'(仮設定・後日差し替え予定) 常時、防御力が20%上昇する。'}}
     ],
     liver_46: [
       {key:'default', name:'通常衣装(夢追翔専用)',
-        passive:{name:'このイス、ナイスです！', kind:'statMult', stat:'mpCost', mult:0.85, always:true,
-          desc:'常時、スキルのMP消費が15%軽減される。'}},
+        passive:{name:'夢追い続けて34年', kind:'dreamCharge', maxStacks:5, power:1.8, always:false,
+          desc:'自分が行動するたびに「夢」が1つ溜まる(最大5)。夢が5つ溜まった次の行動は、威力が80%上がり、夢は0に戻る(敵にダメージを与える行動で消費)。'}},
       {key:'common', name:'共通衣装',
         passive:{name:'共通衣装スキル(仮)', kind:'battleStartPartyBuff', mult:1.15, turns:2, always:false,
           desc:'(仮設定・後日差し替え予定) 戦闘開始直後の2ターンの間、パーティ全体の攻撃力が15%上昇する。'}}
     ],
     liver_47: [
       {key:'default', name:'通常衣装(叶専用)',
-        passive:{name:'向き不向きよりもひたむきに', kind:'partyMpCostReduce', mult:0.9, always:true,
-          desc:'常時、パーティ全員のスキルMP消費が10%軽減される。'}},
+        passive:{name:'突然天使の如く舞い降りてきた超癒し系男子', kind:'angelCleanse', healPerCured:0.05, noAilmentAtk:0.10, always:false,
+          desc:'ラウンド開始時、状態異常(毒・行動不能・沈黙)の味方がいれば全員の状態異常を解除し、解除した人数×5%、パーティ全員のHPが回復する。状態異常の味方が1人もいなければ、代わりにパーティ全員の攻撃力が1ターンの間10%上昇する。'}},
       {key:'common', name:'共通衣装',
         passive:{name:'共通衣装スキル(仮)', kind:'lowHpMitigate', threshold:0.3, mult:0.8, always:false,
           desc:'(仮設定・後日差し替え予定) 自身のHPが30%以下のとき、被ダメージが20%軽減される。'}}
     ],
     liver_48: [
       {key:'default', name:'通常衣装(赤羽葉子専用)',
-        passive:{name:'おはようこ、こんばねー', kind:'onHitMpDrain', ratio:0.15, always:true,
-          desc:'常時、攻撃を命中させるたびに与えたダメージの15%をMPとして吸収する。'}},
+        passive:{name:'ﾄﾞｩﾙﾙﾙﾙﾙﾙ三└(┐卍^o^)卍', kind:'multiHitNormal', hits:3, hitRatio:0.4, hitDefRatio:0.5, defDown:0.15, always:true,
+          desc:'通常攻撃が3回に分かれて当たる連続攻撃になる(1回あたり攻撃力の40%−敵の防御力の半分。敵の防御が攻撃力の4割を超えると、通常の攻撃より弱くなる)。攻撃が当たるたびに発動する効果は、ヒット数ぶん働く。その代わり、戦闘中は防御力が15%低下する。'}},
       {key:'common', name:'共通衣装',
         passive:{name:'共通衣装スキル(仮)', kind:'statMult', stat:'def', mult:1.2, always:true,
           desc:'(仮設定・後日差し替え予定) 常時、防御力が20%上昇する。'}}
     ],
     liver_49: [
       {key:'default', name:'通常衣装(笹木咲専用)',
-        passive:{name:'やよ族の姫', kind:'allyActionStack', perStack:0.05, maxStacks:6, always:true,
-          desc:'常時、仲間が行動するたびに攻撃力が少しずつ上昇していく(戦闘終了でリセット、最大+30%)。'}},
+        passive:{name:'おかえりって、言える時が来る。', kind:'comebackReturn', delayRounds:1, hpRatio:0.40, atk:0.25, partyHeal:0.10, always:false,
+          desc:'戦闘中1度だけ、戦闘不能になっても、次のラウンド開始時にHP40%で復帰する。復帰後は戦闘終了まで攻撃力が25%上昇し、「おかえり」と迎える味方全員のHPが10%回復する。'}},
       {key:'common', name:'共通衣装',
         passive:{name:'共通衣装スキル(仮)', kind:'lootBonus', dropRateMult:1.25, goldMult:1.25, always:true,
           desc:'(仮設定・後日差し替え予定) 常時、ダンジョンでのアイテムドロップ率とゴールド獲得量が25%上昇する。'}}
     ],
     liver_50: [
       {key:'default', name:'通常衣装(本間ひまわり専用)',
-        passive:{name:'ゲームをするとプレイスキルが豹変する', kind:'lowEnemyHpBoost', threshold:0.3, mult:1.2, always:false,
-          desc:'敵の残りHPが30%以下の間、自分の与ダメージが20%上昇する。'}},
+        passive:{name:'おはござ', kind:'morningGreeting', mpRatio:0.20, atk:0.15, turns:2, always:false,
+          desc:'戦闘開始時、パーティ全員のMPが20%回復し、2ターンの間、全員の攻撃力が15%上昇する。'}},
       {key:'common', name:'共通衣装',
         passive:{name:'共通衣装スキル(仮)', kind:'battleStartPartyBuff', mult:1.15, turns:2, always:false,
           desc:'(仮設定・後日差し替え予定) 戦闘開始直後の2ターンの間、パーティ全体の攻撃力が15%上昇する。'}}
@@ -8229,7 +8244,7 @@
     const def = jobBaseDef(ls.job, jobProgressFor(id).level) + (a ? itemEffectiveValue(a) * partyEquipMult(id) : 0);
     const statusMult = statusStatMult(playerStatusEffects[id], 'defBuff', 'defDebuff');
     const defPct = liverAccessoryEffects(id).defPct || 0;
-    return Math.max(1, Math.round(def * passiveStatMult(id, 'def') * combatStackStatMult(id, 'def') * cycleStatMult(id, 'def') * statusMult * (1 + defPct/100)));
+    return Math.max(1, Math.round(def * passiveStatMult(id, 'def') * combatStackStatMult(id, 'def') * contractStatMult(id, 'def') * cycleStatMult(id, 'def') * statusMult * (1 + defPct/100)));
   }
 
   /* 静凛(ラウンドごと)・渋谷ハジメ(被弾ごと)の、戦闘中のみ積み上がる攻防の倍率。
@@ -8245,7 +8260,18 @@
       const m = tarotMods(id);
       return (m && stat === 'def') ? 1 + (m.def || 0) : 1;
     }
+    // 竜胆尊(酔い)・赤羽葉子(連続攻撃の代償)は、防御力のみ下がる
+    if(p.kind === 'drunkStack' && stat === 'def') return 1 - (flags.drunk || 0) * (p.perStageDef || 0);
+    if(p.kind === 'multiHitNormal' && stat === 'def') return 1 - (p.defDown || 0);
     return 1;
+  }
+
+  /* でびでび・でびる「異界の扉が開かれた」: 契約(代償)を支払った味方にかかる、戦闘終了までの攻撃力・防御力の倍率。 */
+  function contractStatMult(id, stat){
+    if(!inCombat) return 1;
+    const f = combatPassiveFlags[id];
+    if(!f || !f.contract) return 1;
+    return 1 + (stat === 'atk' ? (f.contract.atk || 0) : (f.contract.def || 0));
   }
 
   /* 条件付きパッシブによる「戦闘中のみ」の与ダメージ倍率。
@@ -8315,11 +8341,26 @@
       const m = tarotMods(id);
       return m ? (1 + (m.atk || 0)) * (1 + (m.dealt || 0)) : 1;
     }
+    if(p.kind === 'drunkStack'){
+      // 竜胆尊: 酔いが進むほど攻撃力が上がる
+      return 1 + (flags.drunk || 0) * (p.perStageAtk || 0);
+    }
+    if(p.kind === 'giantForm'){
+      return 1 + (p.atk || 0);
+    }
+    if(p.kind === 'dreamCharge'){
+      // 夢追翔: 夢が満タンの間、次の行動の威力が上がる(敵にダメージを与えるとafterPlayerActionで消費)
+      return (flags.dream || 0) >= (p.maxStacks || 5) ? (p.power || 1) : 1;
+    }
+    if(p.kind === 'comebackReturn'){
+      // 笹木咲: 復帰した後は、戦闘終了まで攻撃力が上がる
+      return flags.comebackBoost ? 1 + (p.atk || 0) : 1;
+    }
     return 1;
   }
   function combatAtk(id){
     const statusMult = statusStatMult(playerStatusEffects[id], 'atkBuff', 'atkDebuff');
-    return Math.max(1, Math.round(liverAtk(id) * activeCombatAtkMult(id) * openingFirstActionMult(id) * cycleStatMult(id, 'atk') * produceAtkMult(id) * partyBuffAtkMult() * frontLeaderAtkMult() * statusMult));
+    return Math.max(1, Math.round(liverAtk(id) * activeCombatAtkMult(id) * contractStatMult(id, 'atk') * angelAtkMult() * openingFirstActionMult(id) * cycleStatMult(id, 'atk') * produceAtkMult(id) * partyBuffAtkMult() * frontLeaderAtkMult() * statusMult));
   }
 
   /* パーティの先頭(編成1番目)が生存中の風楽奏斗なら、味方全員にかかる攻撃力倍率。 */
@@ -8536,6 +8577,9 @@
     if(p.kind === 'aloneStatMult'){
       return -missingNeighborCount(id) * (p.aggroPerMissing || 0);
     }
+    if(p.kind === 'giantForm'){
+      return p.aggro || 0; // 矢車りね: 巨大化して的が大きくなる
+    }
     return 0;
   }
 
@@ -8654,6 +8698,26 @@
     return dmg;
   }
 
+  /* ベルモンド・バンデラス「夢の世界の住人」: 戦闘中1度、パーティの誰かが戦闘不能になるダメージ(致死ダメージ)を
+   * 受けるとき、そのダメージを無効化する。致死でないダメージには発動しない(使用回数も消費しない)。
+   * 軽減・肩代わりを済ませた最終的なダメージで判定する。戻り値は無効化後のダメージ。 */
+  function applyDreamNullify(liverId, dmg){
+    if(!inCombat || dmg <= 0) return dmg;
+    const ls = liverState(liverId);
+    if(!ls || dmg < ls.hp) return dmg;
+    const holderId = state.party.find(id=>{
+      const hls = liverState(id);
+      return hls && hls.hp > 0 && hasPassiveKind(id, 'dreamNullify') && !passiveFlags(id).dreamUsed;
+    });
+    if(!holderId) return dmg;
+    const p = equippedPassive(holderId);
+    passiveFlags(holderId).dreamUsed = true;
+    const who = holderId === liverId ? '自分' : liverDef(liverId).name;
+    queuePassiveLog(`${liverDef(holderId).name}のパッシブ「${p.name}」が発動！ 夢の力で、${who}への致命の一撃が無かったことになった！`, 'reward');
+    notifyPositiveEffect(liverId, holderId, false);
+    return 0;
+  }
+
   /* 加賀美ハヤト「加賀美インダストリアル代表取締役」: 味方が受けるダメージの一部を肩代わりする。
    * 戻り値は対象本人から差し引くダメージ量。肩代わり分は、防御力を参照する通常攻撃の場合に限り、
    * ハヤト本人が直接攻撃された場合と同じ割合(防御力の差)で軽減してから受ける。 */
@@ -8751,7 +8815,26 @@
     if(p.kind === 'afterActionMpGive') giveMpToLowestAlly(liverId, p);
     if(p.kind === 'pocketPet') tryPocketPet(liverId, p);
     if(p.kind === 'sealEnemyTurn') trySealEnemyTurn(liverId, p);
+    if(p.kind === 'dreamCharge') advanceDreamCharge(liverId, p, enemyHpBefore);
     triggerAllyFollowUps(liverId, enemyHpBefore);
+  }
+
+  /* 夢追翔「夢追い続けて34年」: 行動のたびに夢が溜まり、満タンの次の行動(敵にダメージを与える行動)で夢が叶って0に戻る。
+   * 満タンの行動でダメージを与えられなかった(回復スキルなど)場合は、夢を持ち越す。 */
+  function advanceDreamCharge(liverId, p, enemyHpBefore){
+    const flags = passiveFlags(liverId);
+    const max = p.maxStacks || 5;
+    if((flags.dream || 0) >= max){
+      if(combatEnemyHp < enemyHpBefore){
+        flags.dream = 0;
+        pushLog(`${liverDef(liverId).name}のパッシブ「${p.name}」が発動！ 追い続けた夢が叶い、渾身の一撃を放った！`, 'reward', true);
+      }
+      return;
+    }
+    flags.dream = (flags.dream || 0) + 1;
+    if(flags.dream >= max){
+      pushLog(`${liverDef(liverId).name}のパッシブ「${p.name}」が発動！ 夢が満ちた！ 次の行動の威力が上がる！`, 'system', true);
+    }
   }
 
   /* ---------------------------------------------------------------
@@ -8923,8 +9006,48 @@
           f.barrierReduce = p.reduce || 0;
         });
         pushLog(`${liverDef(id).name}のパッシブ「${p.name}」が発動！ 桜の花びらがパーティを包み込んだ！`, 'system', true);
+      } else if(p.kind === 'contractSacrifice'){
+        applyContractSacrifice(id, p);
+      } else if(p.kind === 'morningGreeting'){
+        // 本間ひまわり「おはござ」: パーティ全員のMPが回復し、数ターンの間、攻撃力が上がる
+        const boosted = [];
+        alivePartyIds().forEach(mid=>{
+          const mls = liverState(mid);
+          const beforeMp = mls.mp;
+          mls.mp = Math.min(mls.maxMp, mls.mp + Math.max(1, Math.round(mls.maxMp * (p.mpRatio || 0))));
+          applyStatusEffect(statusEffectsMapFor(mid), 'atkBuff', p.atk || 0, p.turns || 2, false);
+          if(mls.mp > beforeMp) boosted.push(mid);
+        });
+        pushLog(`${liverDef(id).name}のパッシブ「${p.name}」が発動！ 元気な朝の挨拶で、パーティのMPが回復し、攻撃力が上がった！`, 'system', true);
+        boosted.forEach(mid=> notifyPositiveEffect(mid, id, false));
       }
     });
+  }
+
+  /* でびでび・でびる「異界の扉が開かれた」: 戦闘開始時、自分以外でHPが規定割合以上ある味方が代償を支払って契約を結ぶ。
+   * 代償は最大HPの一定割合(HPは1未満にならない)。支払った味方は戦闘終了まで攻防が上がり、失われたHPの一部をでびるが回復する。 */
+  function applyContractSacrifice(holderId, p){
+    const paid = [];
+    let totalLost = 0;
+    alivePartyIds().forEach(mid=>{
+      if(mid === holderId) return;
+      const mls = liverState(mid);
+      if(!mls || mls.maxHp <= 0 || mls.hp / mls.maxHp < (p.costRatio || 0)) return;
+      const loss = Math.min(Math.max(0, mls.hp - 1), Math.max(1, Math.round(mls.maxHp * (p.costRatio || 0))));
+      if(loss <= 0) return;
+      mls.hp -= loss;
+      totalLost += loss;
+      passiveFlags(mid).contract = { atk: p.atk || 0, def: p.def || 0 };
+      paid.push(mid);
+    });
+    if(!paid.length){
+      pushLog(`${liverDef(holderId).name}のパッシブ「${p.name}」が発動したが、代償を払える仲間がいなかった……。`, 'system', true);
+      return;
+    }
+    const hls = liverState(holderId);
+    const beforeHp = hls.hp;
+    hls.hp = Math.min(hls.maxHp, hls.hp + Math.round(totalLost * (p.healRatio || 0)));
+    pushLog(`${liverDef(holderId).name}のパッシブ「${p.name}」が発動！ 異界の扉が開かれ、${paid.map(mid=> liverDef(mid).name).join('・')}が代償を支払って契約を結んだ！(攻撃力・防御力+${Math.round((p.atk || 0) * 100)}%、でびるのHP+${hls.hp - beforeHp})`, 'system', true);
   }
 
   /* 舞元啓介「やきうの時間だあああ」: パーティ全員にかかる攻撃/守備の倍率。
@@ -9125,6 +9248,16 @@
           pushLog(`${liverDef(holderId).name}のパッシブ「${p.name}」が発動！ ${liverDef(lowestId).name}のHPが${ls.hp - before}回復した！`, 'system', true);
           notifyPositiveEffect(lowestId, holderId, false);
         }
+      } else if(p.kind === 'drunkStack'){
+        // 竜胆尊: ラウンド開始ごとに一杯飲んで、酔いが1段階進む
+        const flags = passiveFlags(holderId);
+        const before = flags.drunk || 0;
+        flags.drunk = Math.min(p.maxStages || 3, before + 1);
+        if(flags.drunk > before){
+          pushLog(`${liverDef(holderId).name}のパッシブ「${p.name}」が発動！ 一杯飲んで酔いが回ってきた！(酔い${flags.drunk}段階: 攻撃力+${Math.round(flags.drunk * (p.perStageAtk || 0) * 100)}%・防御力-${Math.round(flags.drunk * (p.perStageDef || 0) * 100)}%)`, 'system', true);
+        }
+      } else if(p.kind === 'angelCleanse'){
+        applyAngelRoundStart(holderId, p, alive);
       }
     });
     // 夕陽リリ「未来人」: 戦闘不能中のラウンド開始ごとに復帰までのカウントを進め、0になったら復帰させる
@@ -9142,6 +9275,70 @@
       pushLog(`${liverDef(id).name}のパッシブ「${p.name}」が発動！ 未来から戻ってきた！ HP${ls.hp}で復帰した！`, 'reward', true);
       if(hasPassiveKind(id, 'consecutiveBattleExp')) studyStreak = 1;
     });
+    // 笹木咲「おかえりって、言える時が来る。」: 戦闘不能のあと、指定ラウンドが過ぎたら復帰し、味方全員を回復する
+    state.party.forEach(id=>{
+      const ls = liverState(id);
+      const p = equippedPassive(id);
+      if(!ls || ls.hp > 0 || !p || p.kind !== 'comebackReturn') return;
+      const flags = passiveFlags(id);
+      if(!(flags.comebackPending > 0)) return;
+      flags.comebackPending -= 1;
+      if(flags.comebackPending > 0) return;
+      ls.hp = Math.max(1, Math.round(ls.maxHp * (p.hpRatio || 0.4)));
+      playerStatusEffects[id] = {};
+      flags.comebackBoost = true;
+      pushLog(`${liverDef(id).name}のパッシブ「${p.name}」が発動！ 「おかえり」と迎えられ、HP${ls.hp}で復帰した！ 攻撃力が上がり、みんなのHPも回復した！`, 'reward', true);
+      if(hasPassiveKind(id, 'consecutiveBattleExp')) studyStreak = 1;
+      const healedIds = [];
+      alivePartyIds().forEach(mid=>{
+        const mls = liverState(mid);
+        const before = mls.hp;
+        mls.hp = Math.min(mls.maxHp, mls.hp + Math.max(1, Math.round(mls.maxHp * (p.partyHeal || 0))));
+        if(mls.hp > before) healedIds.push(mid);
+      });
+      healedIds.forEach(mid=> notifyPositiveEffect(mid, id, false));
+    });
+  }
+
+  /* 叶「突然天使の如く舞い降りてきた超癒し系男子」: ラウンド開始時、状態異常の味方がいれば全員の状態異常を解除して回復する。
+   * 状態異常の味方が1人もいなければ、代わりにパーティ全員の攻撃力を1ターンだけ上げる。 */
+  const AILMENT_TYPES = ['poison','stun','silence'];
+  function applyAngelRoundStart(holderId, p, alive){
+    let cured = 0;
+    alive.forEach(id=>{
+      const map = playerStatusEffects[id];
+      if(!map) return;
+      const had = AILMENT_TYPES.filter(t=> map[t]);
+      if(!had.length) return;
+      had.forEach(t=>{ delete map[t]; });
+      cured += 1;
+    });
+    if(cured > 0){
+      const rate = cured * (p.healPerCured || 0);
+      const healedIds = [];
+      alive.forEach(id=>{
+        const ls = liverState(id);
+        const before = ls.hp;
+        ls.hp = Math.min(ls.maxHp, ls.hp + Math.max(1, Math.round(ls.maxHp * rate)));
+        if(ls.hp > before) healedIds.push(id);
+      });
+      pushLog(`${liverDef(holderId).name}のパッシブ「${p.name}」が発動！ 天使の歌声で${cured}人の状態異常が洗い流され、パーティのHPが${Math.round(rate * 100)}%回復した！`, 'system', true);
+      healedIds.forEach(id=> notifyPositiveEffect(id, holderId, false));
+    } else {
+      // 状態異常が1人もいなければ、このラウンドの間だけ全員の攻撃力を上げる(バフ欄は使わず、ラウンド番号で管理して「切れた」ログを避ける)
+      passiveFlags(holderId).angelBuffRound = currentRoundNo();
+      pushLog(`${liverDef(holderId).name}のパッシブ「${p.name}」が発動！ 穏やかな空気に包まれ、パーティの攻撃力が上がった！`, 'system', true);
+      alive.forEach(id=> notifyPositiveEffect(id, holderId, false));
+    }
+  }
+  /* 叶: 状態異常が誰もいなかったラウンドの、パーティ全員にかかる攻撃力倍率。叶が生存している間だけ有効。 */
+  function angelAtkMult(){
+    if(!inCombat) return 1;
+    const holderId = state.party.find(hid=>{
+      const ls = liverState(hid);
+      return ls && ls.hp > 0 && hasPassiveKind(hid, 'angelCleanse') && (combatPassiveFlags[hid] || {}).angelBuffRound === currentRoundNo();
+    });
+    return holderId ? 1 + (equippedPassive(holderId).noAilmentAtk || 0) : 1;
   }
 
   /* ラウンド終了時の効果(モイラ「もいもいももいもいももいもい」)。敵の行動のあとに呼ぶ。 */
@@ -10244,6 +10441,28 @@
       const drained = applyOnHitMpDrain(liverId, dmg);
       return drained > 0 ? ` (MP+${drained})` : '';
     };
+    const own = equippedPassive(liverId);
+    if(own && own.kind === 'multiHitNormal'){
+      // 赤羽葉子「ドゥルルル」: 通常攻撃が連続攻撃になる。1回あたり 攻撃力×hitRatio − 敵防御×hitDefRatio。
+      const hits = own.hits || 3;
+      const parts = [];
+      let total = 0, totalDrained = 0, anyCrit = false;
+      for(let i = 0; i < hits && combatEnemyHp > 0; i++){
+        const crit = rollCrit(liverId);
+        const atk = combatAtk(liverId);
+        const dmg = crit
+          ? Math.max(1, Math.round(atk * CRIT_MULT * (own.hitRatio || 0.4) * affixMult) + rnd(-1,2))
+          : Math.max(1, Math.round((atk * (own.hitRatio || 0.4) - effectiveEnemyDef() * (own.hitDefRatio || 0.5)) * affixMult) + rnd(-1,1));
+        combatEnemyHp -= dmg;
+        lastDamagerId = liverId;
+        totalDrained += applyOnHitMpDrain(liverId, dmg);
+        parts.push(crit ? `会心${dmg}` : `${dmg}`);
+        total += dmg;
+        if(crit){ anyCrit = true; playLiverDialogue(liverId, 'critDeal', combatDialogueFired); }
+      }
+      pushLog(`${name}の攻撃！ ドゥルルル…と ${parts.length} 連撃！ ${combatEnemy.name}に ${parts.join('+')} = ${total} のダメージ。${totalDrained > 0 ? ` (MP+${totalDrained})` : ''}`, anyCrit ? 'reward' : 'combat', true);
+      return;
+    }
     if(rollCrit(liverId)){
       const dmg = Math.max(1, Math.round(combatAtk(liverId) * CRIT_MULT * affixMult) + rnd(-1,3));
       combatEnemyHp -= dmg;
@@ -10400,6 +10619,7 @@
     }
     dmg = applyIncomingDamagePassives(liverId, dmg);
     dmg -= applyDamageShare(liverId, dmg, !!defBased);
+    dmg = applyDreamNullify(liverId, dmg);
     const hpBefore = ls.hp;
     ls.hp = Math.max(0, ls.hp - dmg);
     onLiverDamaged(liverId, dmg);
@@ -10515,6 +10735,12 @@
         flags.returnUsed = true;
         flags.returnPending = downPassive.delayRounds || 2;
         pushLog(`${liverDef(liverId).name}のパッシブ「${downPassive.name}」が発動！ 未来へ帰っていった……${flags.returnPending}ラウンド後に戻ってくる。`, 'system', true);
+      }
+      if(downPassive && downPassive.kind === 'comebackReturn' && !passiveFlags(liverId).comebackUsed){
+        const flags = passiveFlags(liverId);
+        flags.comebackUsed = true;
+        flags.comebackPending = downPassive.delayRounds || 1;
+        pushLog(`${liverDef(liverId).name}のパッシブ「${downPassive.name}」が発動！ 一度は倒れたけれど……次のラウンドに、きっと戻ってくる。`, 'system', true);
       }
       state.party.forEach(otherId=>{
         if(otherId === liverId) return;
@@ -14595,7 +14821,15 @@
     const barrierChip = bf.barrierHits > 0
       ? resourceChip('flower', `桜のバリア(残り${bf.barrierHits}回被弾で壊れる・被ダメージ-${Math.round((bf.barrierReduce || 0) * 100)}%)`, {count:bf.barrierHits})
       : '';
-    return barrierChip + renderOwnPassiveChips(id);
+    // でびるの契約(代償を支払った味方)・叶の攻撃力バフも、受けているメンバー全員のアイコン行に出す
+    const contractChip = bf.contract
+      ? resourceChip('door', `異界の契約:攻撃力+${Math.round((bf.contract.atk || 0) * 100)}%・防御力+${Math.round((bf.contract.def || 0) * 100)}%(戦闘終了まで)`, {awaken:true})
+      : '';
+    const ls = liverState(id);
+    const angelChip = (ls && ls.hp > 0 && angelAtkMult() > 1)
+      ? resourceChip('halo', `天使の癒し:このラウンドの攻撃力+${Math.round((angelAtkMult() - 1) * 100)}%`, {})
+      : '';
+    return barrierChip + contractChip + angelChip + renderOwnPassiveChips(id);
   }
   function renderOwnPassiveChips(id){
     const p = equippedPassive(id);
@@ -14656,6 +14890,23 @@
     }
     if(p.kind === 'childAdult'){
       return resourceChip('flower', flags.adult ? 'オトナ(被ダメージ軽減・ラウンド終了時に味方を回復)' : 'こども(攻撃力+20%・ラウンド3でオトナに)', {awaken:!!flags.adult});
+    }
+    if(p.kind === 'drunkStack'){
+      const n = flags.drunk || 0;
+      return resourceChip('sake', `酔い${n}段階:攻撃力+${Math.round(n*(p.perStageAtk||0)*100)}%・防御力-${Math.round(n*(p.perStageDef||0)*100)}%`, {count:n, dim:n === 0});
+    }
+    if(p.kind === 'dreamNullify'){
+      const used = !!flags.dreamUsed;
+      return resourceChip('moon', used ? '夢の力:使用済み' : '夢の力:待機中(致死ダメージを1度だけ無効化)', {dim:used});
+    }
+    if(p.kind === 'dreamCharge'){
+      const n = flags.dream || 0, max = p.maxStacks || 5;
+      return resourceChip('star', n >= max ? '夢が満ちた:次の行動の威力が大幅に上がる' : `夢×${n}(${max}つ溜まると次の行動が強化される)`, {count:n, awaken:n >= max, dim:n === 0});
+    }
+    if(p.kind === 'comebackReturn'){
+      if(flags.comebackPending > 0) return resourceChip('clock', `復帰まであと${flags.comebackPending}ラウンド`, {count:flags.comebackPending});
+      if(flags.comebackBoost) return resourceChip('awaken', `復帰済み:攻撃力+${Math.round((p.atk||0)*100)}%`, {awaken:true});
+      return resourceChip('clock', flags.comebackUsed ? '復帰:使用済み' : '復帰:待機中(戦闘中1回)', {dim:true});
     }
     if(p.kind === 'consecutiveBattleExp'){
       return resourceChip('book', `連続戦闘${studyStreak}回:獲得経験値+${Math.round(Math.min(p.maxBonus||0, studyStreak*(p.perBattle||0))*100)}%`, {count:studyStreak, dim:studyStreak === 0});
