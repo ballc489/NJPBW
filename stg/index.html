@@ -911,8 +911,9 @@
    * ボス撃破時: 全体10%(普遍的枠6%/レア目枠4%、素材無し)だが、外れの
    * 90%は「何も出ない」代わりに専用素材を3個渡す(ボス戦でハズレだけは
    * 味気ないため、通常戦闘とは違いここだけ救済する)。 */
-  function rollPrismDrop(floorNum, isBoss){
-    const roll = Math.random();
+  function rollPrismDrop(floorNum, isBoss, chanceScale){
+    // chanceScale: ラトナ・プティの再抽選では0.5を渡し、当たりの確率を半分にする
+    const roll = Math.random() / (chanceScale || 1);
     if(isBoss){
       if(roll < 0.06) return { equip: prismRollEquip(['common','uncommon'], floorNum), materialQty: 0 };
       if(roll < 0.10) return { equip: prismRollEquip(['rare','epic'], floorNum), materialQty: 0 };
@@ -924,7 +925,16 @@
     return { equip: null, materialQty: 0 }; // 通常戦闘の外れ(90%)は何もドロップしない(ボス戦のみ素材で救済する)
   }
   function maybeDropPrismItem(floorNum){
-    const drop = rollPrismDrop(floorNum, false);
+    let drop = rollPrismDrop(floorNum, false);
+    const rerollMult = dropRerollMult();
+    if(rerollMult > 0 && !drop.equip && drop.materialQty <= 0){
+      // ラトナ・プティ: 外れたら、確率を半分にして1度だけ再抽選する
+      const again = rollPrismDrop(floorNum, false, rerollMult);
+      if(again.equip || again.materialQty > 0){
+        drop = again;
+        dropRerollLog();
+      }
+    }
     if(drop.equip){
       if(addItemToInventory(drop.equip)) pushLog(`「${drop.equip.name}」を手に入れた。`, 'reward');
     } else if(drop.materialQty > 0){
@@ -6180,7 +6190,7 @@
         return ['enemy'];
       }
       case 'enemyAll':
-        return casterIsEnemy ? alivePartyIds() : ['enemy'];
+        return casterIsEnemy ? alivePartyIds().filter(id=>!isHidden(id)) : ['enemy']; // 箱の中に隠れた味方(夜見れな)は狙われない
       default:
         return [];
     }
@@ -6198,17 +6208,23 @@
    * casterId: プレイヤー側スキルの発動者liverId(敵の場合はnull)。 */
   function applyEffectToTarget(effect, target, casterIsEnemy, casterId){
     const isSelfGrant = casterIsEnemy ? (target === 'enemy') : (target === casterId);
-    const targetName = target === 'enemy' ? combatEnemy.name : liverDef(target).name;
+    let targetName = target === 'enemy' ? combatEnemy.name : liverDef(target).name;
 
     if(effect.type === 'damage'){
       let raw;
       if(casterIsEnemy){
         const atk = effectiveEnemyAtk();
         const isCrit = rollCrit(null);
+        let guardMult = 1;
+        if(effect.target === 'enemyRandom'){
+          const guard = applyHeroGuard(target); // エクス・アルビオ: スキルの攻撃を代わりに引き受ける
+          target = guard.target; guardMult = guard.mult; targetName = liverDef(target).name;
+        }
         if(tryDodgeAttack(target)) return;
         raw = (effect.ignoreDef || isCrit)
           ? Math.max(1, Math.round(atk * effect.amount * (isCrit?CRIT_MULT:1)) + rnd(-1,2))
           : Math.max(1, Math.round(atk * effect.amount) - liverDefStat(target) + rnd(-1,1));
+        raw = Math.max(1, Math.round(raw * guardMult));
         const dmg = applyDamageToLiver(target, raw, effect.element, !(effect.ignoreDef || isCrit));
         if(isCrit) playLiverDialogue(target, 'critTaken', combatDialogueFired);
         pushLog(`${isCrit?'痛恨の一撃！ ':''}${combatEnemy.name}の攻撃！ ${targetName}が ${dmg} のダメージを受けた。`, 'danger', true);
@@ -6228,9 +6244,13 @@
         const isCrit = rollCrit(casterId);
         let mult = effect.amount;
         let isWeak = null;
+        let forcedWeak = false;
         if(effect.weaknessMult != null){
           isWeak = (combatEnemy.weakness === effect.element);
+          const tm = thunderMasteryFor(casterId, effect.element); // アルス・アルマル: 雷魔法は弱点でなくても弱点時の威力
+          if(tm.forceWeak && !isWeak){ isWeak = true; forcedWeak = true; }
           mult = isWeak ? effect.weaknessMult : effect.offMult;
+          mult *= tm.bonus;
         }
         if(effect.ignoreDef || isCrit){
           raw = Math.max(1, Math.round(atk * mult * affixMult * (isCrit?CRIT_MULT:1)) + rnd(-1,3));
@@ -6245,7 +6265,10 @@
         const drainSuffix = drained > 0 ? ` (MP+${drained})` : '';
         const critPrefix = isCrit ? '会心の一撃！ ' : '';
         let line;
-        if(isWeak === true){
+        if(isWeak === true && forcedWeak){
+          const elLabel = ELEMENT_LABELS[effect.element] || '';
+          line = `${critPrefix}${casterName}の攻撃！ ${elLabel}の魔法が見事に決まり、弱点を突いたかのような ${raw} のダメージ！`;
+        } else if(isWeak === true){
           const elLabel = ELEMENT_LABELS[effect.element] || '';
           line = `${critPrefix}${casterName}の攻撃！ 弱点(${elLabel})を突き、${raw} のダメージ！`;
         } else if(isWeak === false){
@@ -6715,6 +6738,17 @@
    *   kind:'actionPartyHeal'        自分が行動するたびに、味方全員のHPを最大HPのratio分回復する
    *   kind:'absurdSurvive'          戦闘中1度、戦闘不能になるダメージを受けたときHP1で耐え、戦闘終了まで攻撃力atk・防御力def上昇
    *   kind:'bossPartyBuff'          ボス・門番との戦闘開始時、味方全員の攻撃力atk・防御力defを戦闘終了まで上げる
+   *   --- 以下は7バッチ目(liver_61〜70)の専用パッシブ ---
+   *   kind:'heroGuard'              敵の大技(溜め技の発動・痛恨スキル・ダメージ付きスキル)が他の味方に向いたとき、代わりに受けてダメージをreduce軽減する(1戦闘maxUses回、1回のスキルで複数回攻撃されてもまとめて1回)
+   *   kind:'songRamp'               ラウンド開始ごとに味方全員の攻撃力がperRoundずつ上がる(最大maxStacks回、戦闘終了まで)
+   *   kind:'chainAttack'            通常攻撃を続けるたびに次の通常攻撃の威力がperStack上がる(最大maxStacks回)。スキルを使うと0に戻る
+   *   kind:'mpAtkScale'             現在のMP割合に応じて攻撃力が最大atk上がる
+   *   kind:'potionMaker'            ラウンド開始時、直近2回の自分の行動(通常攻撃/スキル)に応じた薬を味方に与える(攻撃薬/回復薬/魔法薬)
+   *   kind:'escapeMagic'            戦闘中1度、味方のHPがthreshold以下になったらその味方を箱に隠し、次の敵の行動が終わるまで狙われない。現れるとき最大HPのhealRatio回復
+   *   kind:'thunderMastery'         雷属性の魔法を、弱点でなくても弱点時の威力にする。敵の弱点が雷ならさらにweakBonus上乗せ
+   *   kind:'newbieFade'             味方全員の攻撃力・防御力が、第1ラウンドはstart、毎ラウンドperRoundずつ下がり0で止まる(持ち主が生存中のみ)
+   *   kind:'flusterSupport'         敵の行動で味方がダメージを受けるたび(敵の1回の行動につき1回)、味方全員のHPをhealRatio回復し防御力をdef上げる(最大maxStacks回)
+   *   kind:'dropReroll'             アイテム・素材のドロップ抽選が外れたとき、確率をrerollMult倍にして1度だけ再抽選する
    * --------------------------------------------------------------- */
   const COSTUME_DEFS = {
     liver_1: [
@@ -7196,80 +7230,80 @@
     ],
     liver_61: [
       {key:'default', name:'通常衣装(エクス・アルビオ専用)',
-        passive:{name:'勝てない英雄なんて必要ない', kind:'statMult', stat:'atk', mult:1.2, always:true,
-          desc:'常時、攻撃力が20%上昇する。'}},
+        passive:{name:'英雄', kind:'heroGuard', maxUses:3, reduce:0.4, always:false,
+          desc:'敵の大技(溜めて放つ技・痛恨の技・ダメージを与えるスキル)がほかの味方に向けられたとき、エクスが代わりに引き受け、そのダメージを40%軽減する。1回の戦闘につき3回まで(1回のスキルで複数回攻撃される場合は、まとめて1回と数える)。'}},
       {key:'common', name:'共通衣装',
         passive:{name:'共通衣装スキル(仮)', kind:'battleStartPartyBuff', mult:1.15, turns:2, always:false,
           desc:'(仮設定・後日差し替え予定) 戦闘開始直後の2ターンの間、パーティ全体の攻撃力が15%上昇する。'}}
     ],
     liver_62: [
       {key:'default', name:'通常衣装(レヴィ・エリファ専用)',
-        passive:{name:'ベーチャルライバー', kind:'onHitMpDrain', ratio:0.2, always:true,
-          desc:'常時、攻撃を命中させるたびに与えたダメージの20%をMPとして吸収する。'}},
+        passive:{name:'人間燦歌', kind:'songRamp', perRound:0.04, maxStacks:5, always:false,
+          desc:'歌が盛り上がっていく。ラウンドの開始ごとに、味方全員の攻撃力が4%ずつ上がる(最大+20%、戦闘終了まで)。'}},
       {key:'common', name:'共通衣装',
         passive:{name:'共通衣装スキル(仮)', kind:'lowEnemyHpBoost', threshold:0.3, mult:1.2, always:false,
           desc:'(仮設定・後日差し替え予定) 敵の残りHPが30%以下の間、自分の与ダメージが20%上昇する。'}}
     ],
     liver_63: [
       {key:'default', name:'通常衣装(葉山舞鈴専用)',
-        passive:{name:'痛ぁい♡', kind:'allyActionStack', perStack:0.05, maxStacks:6, always:true,
-          desc:'常時、仲間が行動するたびに攻撃力が少しずつ上昇していく(戦闘終了でリセット、最大+30%)。'}},
+        passive:{name:'王覇山', kind:'chainAttack', perStack:0.15, maxStacks:4, always:false,
+          desc:'通常攻撃を続けて行うたびに、次の通常攻撃の威力が15%ずつ上がる(最大+60%)。スキルを使うと、元に戻る。'}},
       {key:'common', name:'共通衣装',
         passive:{name:'共通衣装スキル(仮)', kind:'lootBonus', dropRateMult:1.25, goldMult:1.25, always:true,
           desc:'(仮設定・後日差し替え予定) 常時、ダンジョンでのアイテムドロップ率とゴールド獲得量が25%上昇する。'}}
     ],
     liver_64: [
       {key:'default', name:'通常衣装(ニュイ・ソシエール専用)',
-        passive:{name:'メラ', kind:'statMult', stat:'mpCost', mult:0.85, always:true,
-          desc:'常時、スキルのMP消費が15%軽減される。'}},
+        passive:{name:'夜の魔女', kind:'mpAtkScale', atk:0.25, always:false,
+          desc:'魔力が満ちているほど強い。現在のMP割合に応じて、攻撃力が最大25%上昇する(MPが満タンで+25%、MPが空で+0%)。'}},
       {key:'common', name:'共通衣装',
         passive:{name:'共通衣装スキル(仮)', kind:'randomAllyBoon', chance:0.18, healRatio:0.15, always:false,
           desc:'(仮設定・後日差し替え予定) 戦闘中、毎ラウンド18%の確率で味方の誰かのHPが15%回復する。'}}
     ],
     liver_65: [
       {key:'default', name:'通常衣装(葉加瀬冬雪専用)',
-        passive:{name:'わかった！(わかってない)', kind:'statMult', stat:'mpCost', mult:0.85, always:true,
-          desc:'常時、スキルのMP消費が15%軽減される。'}},
+        passive:{name:'実験大好き系女子高生', kind:'potionMaker', attackAtk:0.30, attackDef:0.15, healRatio:0.15, manaRatio:0.15, always:false,
+          desc:'ラウンドの開始時、直近2回の自分の行動に応じた薬を調合して、味方に与える。通常攻撃のみ→攻撃薬(HP割合が最も高い味方の攻撃力+30%・防御力-15%、そのラウンドの間)／通常攻撃とスキルの両方→回復薬(HP割合が最も低い味方のHPが15%回復)／スキルのみ→魔法薬(MP割合が最も低い味方のMPが15%回復)。最初のラウンドは参照する行動がないため、効果はない。'}},
       {key:'common', name:'共通衣装',
         passive:{name:'共通衣装スキル(仮)', kind:'lowHpMitigate', threshold:0.3, mult:0.8, always:false,
           desc:'(仮設定・後日差し替え予定) 自身のHPが30%以下のとき、被ダメージが20%軽減される。'}}
     ],
     liver_66: [
       {key:'default', name:'通常衣装(夜見れな専用)',
-        passive:{name:'こんれ～な～！', kind:'battleStartPartyBuff', mult:1.15, turns:2, always:false,
-          desc:'戦闘開始直後の2ターンの間、パーティ全体の攻撃力が15%上昇する。'}},
+        passive:{name:'アイドルマジシャン', kind:'escapeMagic', threshold:0.3, healRatio:0.2, always:false,
+          desc:'戦闘中1度だけ、味方(自分を含む)のHPが30%以下になったとき、その味方を箱の中に消す「脱出マジック」を披露する。次の敵の行動が終わるまで敵に狙われず、姿を現したときに最大HPの20%が回復する。'}},
       {key:'common', name:'共通衣装',
         passive:{name:'共通衣装スキル(仮)', kind:'allyActionStack', perStack:0.05, maxStacks:6, always:true,
           desc:'(仮設定・後日差し替え予定) 常時、仲間が行動するたびに攻撃力が少しずつ上昇していく(戦闘終了でリセット、最大+30%)。'}}
     ],
     liver_67: [
       {key:'default', name:'通常衣装(アルス・アルマル専用)',
-        passive:{name:'てめぇ！', kind:'statMult', stat:'atk', mult:1.2, always:true,
-          desc:'常時、攻撃力が20%上昇する。'}},
+        passive:{name:'駆け出しの魔法使い', kind:'thunderMastery', weakBonus:0.20, always:false,
+          desc:'雷属性の魔法(雷撃など)が、敵の弱点でなくても、弱点を突いたときの威力になる。敵の弱点が雷属性のときは、さらに威力が20%上がる。'}},
       {key:'common', name:'共通衣装',
         passive:{name:'共通衣装スキル(仮)', kind:'onHitMpDrain', ratio:0.15, always:true,
           desc:'(仮設定・後日差し替え予定) 常時、攻撃を命中させるたびに与えたダメージの15%をMPとして吸収する。'}}
     ],
     liver_68: [
       {key:'default', name:'通常衣装(天宮こころ専用)',
-        passive:{name:'こころまち', kind:'randomAllyBoon', chance:0.18, healRatio:0.15, always:false,
-          desc:'戦闘中、毎ラウンド18%の確率で味方の誰かのHPが15%回復する。'}},
+        passive:{name:'にじさんじ所属"新人"バーチャルライバー', kind:'newbieFade', start:0.20, perRound:0.05, always:false,
+          desc:'初々しいやる気でパーティを盛り上げる。味方全員の攻撃力・防御力が、第1ラウンドは+20%、そこから毎ラウンド5%ずつ下がり、第5ラウンド以降は元に戻る。こころが戦闘不能の間は無効。'}},
       {key:'common', name:'共通衣装',
         passive:{name:'共通衣装スキル(仮)', kind:'partyMpCostReduce', mult:0.9, always:true,
           desc:'(仮設定・後日差し替え予定) 常時、パーティ全員のスキルMP消費が10%軽減される。'}}
     ],
     liver_69: [
       {key:'default', name:'通常衣装(エリー・コニファー専用)',
-        passive:{name:'おかエリーなさい', kind:'partyMpCostReduce', mult:0.9, always:true,
-          desc:'常時、パーティ全員のスキルMP消費が10%軽減される。'}},
+        passive:{name:'およよよよ', kind:'flusterSupport', healRatio:0.03, def:0.04, maxStacks:5, always:false,
+          desc:'敵の攻撃で味方がダメージを受けるたびに(敵の1回の行動につき1回)、エリーが慌てふためいて、味方全員のHPを最大HPの3%回復し、防御力を4%ずつ上げる(最大+20%、戦闘終了まで)。エリーが戦闘不能の間は発動しない。'}},
       {key:'common', name:'共通衣装',
         passive:{name:'共通衣装スキル(仮)', kind:'lowHpMitigate', threshold:0.3, mult:0.8, always:false,
           desc:'(仮設定・後日差し替え予定) 自身のHPが30%以下のとき、被ダメージが20%軽減される。'}}
     ],
     liver_70: [
       {key:'default', name:'通常衣装(ラトナ・プティ専用)',
-        passive:{name:'あちゃ～', kind:'lootBonus', dropRateMult:1.25, goldMult:1.25, always:true,
-          desc:'常時、ダンジョンでのアイテムドロップ率とゴールド獲得量が25%上昇する。'}},
+        passive:{name:'元冒険家のレッサーパンダ', kind:'dropReroll', rerollMult:0.5, always:true,
+          desc:'アイテム・素材のドロップ抽選が外れたとき、半分の確率でもう1度だけ抽選する(ダンジョンの探索・戦闘後のドロップ、プリズムの塔のドロップ・ボス報酬が対象。ゴールドは対象外)。'}},
       {key:'common', name:'共通衣装',
         passive:{name:'共通衣装スキル(仮)', kind:'lowHpAtkBoost', threshold:0.3, mult:1.25, always:false,
           desc:'(仮設定・後日差し替え予定) 自身のHPが30%以下のとき、攻撃力が25%上昇する。'}}
@@ -8259,7 +8293,7 @@
     const def = jobBaseDef(ls.job, jobProgressFor(id).level) + (a ? itemEffectiveValue(a) * partyEquipMult(id) : 0);
     const statusMult = statusStatMult(playerStatusEffects[id], 'defBuff', 'defDebuff');
     const defPct = liverAccessoryEffects(id).defPct || 0;
-    return Math.max(1, Math.round(def * passiveStatMult(id, 'def') * combatStackStatMult(id, 'def') * contractStatMult(id, 'def') * battleBuffMult(id, 'def') * cycleStatMult(id, 'def') * statusMult * (1 + defPct/100)));
+    return Math.max(1, Math.round(def * passiveStatMult(id, 'def') * combatStackStatMult(id, 'def') * contractStatMult(id, 'def') * battleBuffMult(id, 'def') * potionDefMult(id) * newbieMult(id) * cycleStatMult(id, 'def') * statusMult * (1 + defPct/100)));
   }
 
   /* 静凛(ラウンドごと)・渋谷ハジメ(被弾ごと)の、戦闘中のみ積み上がる攻防の倍率。
@@ -8393,11 +8427,15 @@
       // 語部紡: 霊体の間は攻撃力が下がる
       return flags.ghost ? 1 - (p.atkDown || 0) : 1;
     }
+    if(p.kind === 'mpAtkScale'){
+      // ニュイ・ソシエール: MPが満ちているほど攻撃力が上がる
+      return mpAtkScaleMult(id);
+    }
     return 1;
   }
   function combatAtk(id){
     const statusMult = statusStatMult(playerStatusEffects[id], 'atkBuff', 'atkDebuff');
-    return Math.max(1, Math.round((liverAtk(id) + defToAtkBonus(id)) * activeCombatAtkMult(id) * contractStatMult(id, 'atk') * battleBuffMult(id, 'atk') * angelAtkMult() * openingFirstActionMult(id) * cycleStatMult(id, 'atk') * produceAtkMult(id) * partyBuffAtkMult() * frontLeaderAtkMult() * statusMult));
+    return Math.max(1, Math.round((liverAtk(id) + defToAtkBonus(id)) * activeCombatAtkMult(id) * potionAtkMult(id) * newbieMult(id) * contractStatMult(id, 'atk') * battleBuffMult(id, 'atk') * angelAtkMult() * openingFirstActionMult(id) * cycleStatMult(id, 'atk') * produceAtkMult(id) * partyBuffAtkMult() * frontLeaderAtkMult() * statusMult));
   }
 
   /* リゼ・ヘルエスタ「文武両道人望ゲキアツプリンセス」: 自分の防御力の一部が攻撃力に加算される。 */
@@ -8529,7 +8567,7 @@
     const coverId = state.party.find(id=>{
       if(id === targetId) return false;
       const ls = liverState(id);
-      if(!ls || ls.hp <= 0) return false;
+      if(!ls || ls.hp <= 0 || isHidden(id)) return false;
       const p = equippedPassive(id);
       return p && p.kind === 'coverAlly';
     });
@@ -8550,7 +8588,7 @@
     const holderId = state.party.find(id=>{
       if(id === targetId) return false;
       const ls = liverState(id);
-      return ls && ls.hp > 0 && hasPassiveKind(id, 'coverAllyChance');
+      return ls && ls.hp > 0 && !isHidden(id) && hasPassiveKind(id, 'coverAllyChance');
     });
     if(!holderId) return targetId;
     const p = equippedPassive(holderId);
@@ -8632,7 +8670,7 @@
    * 持ち主が得た分は他の全員から等しく差し引かれ、合計は常に100%になる。
    * 負になった人は0にして全体を再正規化する。戦闘外(罠など)では使わない。 */
   function pickRandomAliveTarget(){
-    const alive = alivePartyIds();
+    const alive = alivePartyIds().filter(id=>!isHidden(id)); // 箱の中に隠れた味方(夜見れな)は狙われない
     if(!alive.length) return null;
     if(alive.length === 1 || !inCombat){
       return alive[Math.floor(Math.random()*alive.length)];
@@ -8846,6 +8884,7 @@
   /* 戌亥とこ「つよつよケルベロス」: 通常攻撃のあと、バンが自分に1ターンのバフを付与し、ケンが自分のHPを少し回復する。 */
   function afterNormalAttackPassives(liverId){
     const p = equippedPassive(liverId);
+    if(p && p.kind === 'chainAttack'){ advanceChainAttack(liverId); return; } // 葉山舞鈴: 通常攻撃の連続
     if(!p || p.kind !== 'cerberusPair') return;
     const ls = liverState(liverId);
     if(!ls || ls.hp <= 0) return;
@@ -8962,6 +9001,279 @@
     return skill.kind === 'heal' || !!(skill.effects && skill.effects.length && skill.effects.every(e=>e.type === 'heal'));
   }
 
+  /* ---------------------------------------------------------------
+   * 7バッチ目(liver_61〜70)の専用パッシブ。戦闘中の状態はcombatPassiveFlagsに持つ。
+   * --------------------------------------------------------------- */
+  /* エクス・アルビオ「英雄」: 敵の大技が他の味方に向いたとき、代わりに引き受けてダメージを軽減する。
+   * 1回のスキル(同じ敵の行動)で複数回攻撃される場合は、最初の1回だけ使用回数を消費し、続く攻撃も引き受ける。
+   * 戻り値: {target: 実際の対象, mult: ダメージ倍率}。 */
+  function applyHeroGuard(targetId){
+    const none = { target: targetId, mult: 1 };
+    if(!inCombat || !combatEnemy || !targetId || targetId === 'enemy') return none;
+    const holderId = state.party.find(id=>{
+      if(id === targetId) return false;
+      const ls = liverState(id);
+      return ls && ls.hp > 0 && hasPassiveKind(id, 'heroGuard');
+    });
+    if(!holderId) return none;
+    const p = equippedPassive(holderId);
+    const f = passiveFlags(holderId);
+    const turn = combatEnemy.turnCount || 0;
+    if(f.heroTurn !== turn){
+      if((f.heroUses || 0) >= (p.maxUses || 3)) return none;
+      f.heroUses = (f.heroUses || 0) + 1;
+      f.heroTurn = turn;
+      pushLog(`${liverDef(holderId).name}のパッシブ「${p.name}」が発動！ ${liverDef(targetId).name}の前に立ちはだかり、大技を引き受けた！(ダメージ-${Math.round((p.reduce || 0) * 100)}%・残り${Math.max(0, (p.maxUses || 3) - f.heroUses)}回)`, 'reward', true);
+    }
+    notifyPositiveEffect(targetId, holderId, false);
+    return { target: holderId, mult: 1 - (p.reduce || 0) };
+  }
+
+  /* レヴィ・エリファ「人間燦歌」: ラウンド開始ごとに歌が盛り上がり、味方全員の攻撃力が上がっていく。 */
+  function applySongRamp(holderId, p, alive){
+    const f = passiveFlags(holderId);
+    if((f.songStacks || 0) >= (p.maxStacks || 5)) return;
+    f.songStacks = (f.songStacks || 0) + 1;
+    alive.forEach(id=> addBattleBuff(id, p.perRound || 0, 0));
+    pushLog(`${liverDef(holderId).name}のパッシブ「${p.name}」が発動！ 歌が盛り上がり、パーティ全員の攻撃力が上がった！(合計+${Math.round(f.songStacks * (p.perRound || 0) * 100)}%)`, 'system', true);
+    alive.forEach(id=>{ if(id !== holderId) notifyPositiveEffect(id, holderId, false); });
+  }
+
+  /* 葉山舞鈴「王覇山」: 通常攻撃を続けるほど、次の通常攻撃の威力が上がる。スキルを使うと0に戻る。 */
+  function chainAttackMult(liverId){
+    const p = equippedPassive(liverId);
+    if(!inCombat || !p || p.kind !== 'chainAttack') return 1;
+    return 1 + (passiveFlags(liverId).chain || 0) * (p.perStack || 0);
+  }
+  function advanceChainAttack(liverId){
+    const p = equippedPassive(liverId);
+    if(!p || p.kind !== 'chainAttack') return;
+    const f = passiveFlags(liverId);
+    const before = f.chain || 0;
+    f.chain = Math.min(p.maxStacks || 4, before + 1);
+    if(before < f.chain && f.chain >= (p.maxStacks || 4)){
+      pushLog(`${liverDef(liverId).name}のパッシブ「${p.name}」が発動！ 王の覇気が最高潮に達した！ 次の通常攻撃の威力が+${Math.round(f.chain * (p.perStack || 0) * 100)}%！`, 'reward', true);
+    }
+  }
+  function resetChainAttack(liverId){
+    const p = equippedPassive(liverId);
+    if(!p || p.kind !== 'chainAttack') return;
+    const f = passiveFlags(liverId);
+    if((f.chain || 0) > 0){
+      f.chain = 0;
+      pushLog(`${liverDef(liverId).name}は技を放ち、連続攻撃の勢いがいったん途切れた。`, 'system', true);
+    }
+  }
+
+  /* ニュイ・ソシエール「夜の魔女」: 現在のMP割合に応じた攻撃力の倍率。 */
+  function mpAtkScaleMult(liverId){
+    const p = equippedPassive(liverId);
+    if(!p || p.kind !== 'mpAtkScale') return 1;
+    const ls = liverState(liverId);
+    if(!ls || ls.maxMp <= 0) return 1;
+    return 1 + (p.atk || 0) * Math.max(0, Math.min(1, ls.mp / ls.maxMp));
+  }
+
+  /* 葉加瀬冬雪「実験大好き系女子高生」: 直近2回の自分の行動(通常攻撃/スキル)を記録し、ラウンド開始時に薬にして味方へ与える。 */
+  function recordPotionAction(liverId, kind){
+    const p = equippedPassive(liverId);
+    if(!p || p.kind !== 'potionMaker') return;
+    const f = passiveFlags(liverId);
+    const hist = f.potionHist || (f.potionHist = []);
+    hist.push(kind);
+    while(hist.length > 2) hist.shift();
+  }
+  function potionAtkMult(id){
+    if(!inCombat) return 1;
+    const b = (combatPassiveFlags[id] || {}).potionBuff;
+    return b ? 1 + b.atk : 1;
+  }
+  function potionDefMult(id){
+    if(!inCombat) return 1;
+    const b = (combatPassiveFlags[id] || {}).potionBuff;
+    return b ? 1 + b.def : 1;
+  }
+  function clearPotionBuffs(){
+    state.party.forEach(id=>{ if(combatPassiveFlags[id]) delete combatPassiveFlags[id].potionBuff; });
+  }
+  function applyPotionMaker(holderId, p, alive){
+    const f = passiveFlags(holderId);
+    const hist = f.potionHist || [];
+    f.potionInfo = '';
+    if(!hist.length) return;
+    const hasNormal = hist.indexOf('normal') >= 0, hasSkill = hist.indexOf('skill') >= 0;
+    const holderName = liverDef(holderId).name;
+    if(hasNormal && !hasSkill){
+      // 攻撃薬: HP割合が最も高い味方
+      let tid = null, best = -1;
+      alive.forEach(id=>{
+        const ls = liverState(id);
+        const r = ls.maxHp > 0 ? ls.hp / ls.maxHp : 0;
+        if(r > best){ best = r; tid = id; }
+      });
+      if(!tid) return;
+      passiveFlags(tid).potionBuff = { atk: p.attackAtk || 0, def: -(p.attackDef || 0) };
+      f.potionInfo = `攻撃薬(${liverDef(tid).name}: 攻撃力+${Math.round((p.attackAtk || 0) * 100)}%・防御力-${Math.round((p.attackDef || 0) * 100)}%)`;
+      pushLog(`${holderName}のパッシブ「${p.name}」が発動！ 攻撃薬を調合して、${liverDef(tid).name}に飲ませた！(攻撃力+${Math.round((p.attackAtk || 0) * 100)}%・防御力-${Math.round((p.attackDef || 0) * 100)}%、このラウンドの間)`, 'system', true);
+      if(tid !== holderId) notifyPositiveEffect(tid, holderId, false);
+    } else if(hasNormal && hasSkill){
+      // 回復薬: HP割合が最も低い味方
+      let tid = null, low = Infinity;
+      alive.forEach(id=>{
+        const ls = liverState(id);
+        const r = ls.maxHp > 0 ? ls.hp / ls.maxHp : 1;
+        if(r < low){ low = r; tid = id; }
+      });
+      if(!tid || low >= 1) return;
+      const ls = liverState(tid);
+      const before = ls.hp;
+      ls.hp = Math.min(ls.maxHp, ls.hp + Math.max(1, Math.round(ls.maxHp * (p.healRatio || 0))));
+      f.potionInfo = `回復薬(${liverDef(tid).name}のHPが回復)`;
+      pushLog(`${holderName}のパッシブ「${p.name}」が発動！ 回復薬を調合して、${liverDef(tid).name}に飲ませた！(HP+${ls.hp - before})`, 'reward', true);
+      if(tid !== holderId) notifyPositiveEffect(tid, holderId, false);
+    } else {
+      // 魔法薬: MP割合が最も低い味方
+      let tid = null, low = Infinity;
+      alive.forEach(id=>{
+        const ls = liverState(id);
+        if(ls.maxMp <= 0) return;
+        const r = ls.mp / ls.maxMp;
+        if(r < low){ low = r; tid = id; }
+      });
+      if(!tid || low >= 1) return;
+      const ls = liverState(tid);
+      const before = ls.mp;
+      ls.mp = Math.min(ls.maxMp, ls.mp + Math.max(1, Math.round(ls.maxMp * (p.manaRatio || 0))));
+      f.potionInfo = `魔法薬(${liverDef(tid).name}のMPが回復)`;
+      pushLog(`${holderName}のパッシブ「${p.name}」が発動！ 魔法薬を調合して、${liverDef(tid).name}に飲ませた！(MP+${ls.mp - before})`, 'reward', true);
+      if(tid !== holderId) notifyPositiveEffect(tid, holderId, true);
+    }
+  }
+
+  /* 夜見れな「アイドルマジシャン」: 味方のHPが閾値以下になったら、その味方を箱の中に隠す(脱出マジック)。
+   * 隠れている間は敵に狙われず、次の敵の行動が終わったら姿を現して回復する。 */
+  function isHidden(id){
+    return inCombat && !!(combatPassiveFlags[id] && combatPassiveFlags[id].hidden);
+  }
+  function tryEscapeMagic(victimId){
+    if(!inCombat || !combatEnemy) return;
+    const vls = liverState(victimId);
+    if(!vls || vls.hp <= 0 || vls.maxHp <= 0 || isHidden(victimId)) return;
+    const holderId = state.party.find(id=>{
+      const ls = liverState(id);
+      return ls && ls.hp > 0 && hasPassiveKind(id, 'escapeMagic') && !passiveFlags(id).escapeUsed;
+    });
+    if(!holderId) return;
+    const p = equippedPassive(holderId);
+    if(vls.hp / vls.maxHp > (p.threshold || 0.3)) return;
+    passiveFlags(holderId).escapeUsed = true;
+    const vf = passiveFlags(victimId);
+    vf.hidden = true;
+    vf.hideTurn = combatEnemy.turnCount || 0;
+    vf.hideHeal = p.healRatio || 0;
+    const who = holderId === victimId ? `${liverDef(victimId).name}は` : `${liverDef(victimId).name}を`;
+    queuePassiveLog(`${liverDef(holderId).name}のパッシブ「${p.name}」が発動！ 「ワン、ツー、スリー！」 ${who}箱の中に消してみせた！ 次の敵の行動が終わるまで、狙われない！`, 'reward');
+    if(victimId !== holderId) notifyPositiveEffect(victimId, holderId, false);
+  }
+  /* 敵の行動が終わるたびに呼ぶ。隠れてから敵の行動が1回済んだ味方は、姿を現して回復する。 */
+  function revealHiddenMembers(){
+    if(!inCombat || !combatEnemy) return;
+    state.party.forEach(id=>{
+      const f = combatPassiveFlags[id];
+      if(!f || !f.hidden) return;
+      if((f.hideTurn || 0) >= (combatEnemy.turnCount || 0)) return;
+      f.hidden = false;
+      const ls = liverState(id);
+      if(!ls || ls.hp <= 0){
+        pushLog(`${liverDef(id).name}は箱の中から現れる前に……。`, 'danger', true);
+        return;
+      }
+      const before = ls.hp;
+      ls.hp = Math.min(ls.maxHp, ls.hp + Math.max(1, Math.round(ls.maxHp * (f.hideHeal || 0))));
+      pushLog(`${liverDef(id).name}が箱の中から鮮やかに姿を現した！ HPが${ls.hp - before}回復した。`, 'reward', true);
+    });
+  }
+
+  /* アルス・アルマル「駆け出しの魔法使い」: 雷属性の魔法は、弱点でなくても弱点時の威力になる。敵の弱点が雷ならさらに上乗せ。
+   * 戻り値: {forceWeak: 弱点扱いにするか, bonus: 追加の倍率} */
+  function thunderMasteryFor(casterId, element){
+    const p = casterId ? equippedPassive(casterId) : null;
+    if(!inCombat || !combatEnemy || !p || p.kind !== 'thunderMastery' || element !== 'thunder') return { forceWeak: false, bonus: 1 };
+    return { forceWeak: true, bonus: combatEnemy.weakness === 'thunder' ? 1 + (p.weakBonus || 0) : 1 };
+  }
+
+  /* 天宮こころ「にじさんじ所属"新人"バーチャルライバー」: ラウンド開始時に値を決め、そのラウンド(敵の行動まで)のあいだ味方全員に効く。 */
+  function applyNewbieFade(holderId, p){
+    const f = passiveFlags(holderId);
+    const bonus = Math.max(0, (p.start || 0) - (p.perRound || 0) * (currentRoundNo() - 1));
+    f.newbieBonus = bonus;
+    if(bonus > 0){
+      pushLog(`${liverDef(holderId).name}のパッシブ「${p.name}」が発動！ 新人らしい初々しいやる気で、パーティ全員の攻撃力・防御力が${Math.round(bonus * 100)}%上がった！`, 'system', true);
+      alivePartyIds().forEach(id=>{ if(id !== holderId) notifyPositiveEffect(id, holderId, false); });
+    } else if(!f.newbieDone){
+      f.newbieDone = true;
+      pushLog(`${liverDef(holderId).name}も、すっかり配信に慣れてきた。やる気の上乗せはここまで！`, 'system', true);
+    }
+  }
+  function newbieMult(id){
+    if(!inCombat) return 1;
+    const holderId = state.party.find(hid=>{
+      const ls = liverState(hid);
+      return ls && ls.hp > 0 && hasPassiveKind(hid, 'newbieFade');
+    });
+    if(!holderId) return 1;
+    return 1 + ((combatPassiveFlags[holderId] || {}).newbieBonus || 0);
+  }
+
+  /* エリー・コニファー「およよよよ」: 敵の攻撃で味方がダメージを受けたら、敵の行動の後にまとめて慌てふためき、全員を回復して防御を上げる。 */
+  function noteAllyDamagedForFluster(){
+    if(!inCombat) return;
+    const holderId = state.party.find(id=>{
+      const ls = liverState(id);
+      return ls && ls.hp > 0 && hasPassiveKind(id, 'flusterSupport');
+    });
+    if(holderId) passiveFlags(holderId).flusterPending = true;
+  }
+  function flushFluster(){
+    if(!inCombat) return;
+    state.party.forEach(hid=>{
+      const f = combatPassiveFlags[hid];
+      if(!f || !f.flusterPending) return;
+      f.flusterPending = false;
+      const hls = liverState(hid);
+      const p = equippedPassive(hid);
+      if(!hls || hls.hp <= 0 || !p || p.kind !== 'flusterSupport') return;
+      const alive = alivePartyIds();
+      const healed = [];
+      alive.forEach(id=>{
+        const m = liverState(id);
+        const before = m.hp;
+        m.hp = Math.min(m.maxHp, m.hp + Math.max(1, Math.round(m.maxHp * (p.healRatio || 0))));
+        if(m.hp > before) healed.push(id);
+      });
+      let stacked = false;
+      if((f.flusterStacks || 0) < (p.maxStacks || 5)){
+        f.flusterStacks = (f.flusterStacks || 0) + 1;
+        alive.forEach(id=> addBattleBuff(id, 0, p.def || 0));
+        stacked = true;
+      }
+      pushLog(`${liverDef(hid).name}のパッシブ「${p.name}」が発動！ 「およよよよ……！」と慌てふためきながら、パーティのHPを回復し${stacked ? `、防御力を上げた(合計+${Math.round(f.flusterStacks * (p.def || 0) * 100)}%)` : '(防御力の上昇は上限)'}！`, 'system', true);
+      healed.forEach(id=>{ if(id !== hid) notifyPositiveEffect(id, hid, false); });
+    });
+  }
+
+  /* ラトナ・プティ「元冒険家のレッサーパンダ」: ドロップ抽選が外れたとき、確率を下げてもう1度だけ抽選する。
+   * 戻り値: 再抽選の確率倍率(パッシブ持ちがいなければ0)。 */
+  function dropRerollMult(){
+    const holderId = state.party.find(id=> hasPassiveKind(id, 'dropReroll'));
+    return holderId ? (equippedPassive(holderId).rerollMult || 0.5) : 0;
+  }
+  function dropRerollLog(){
+    const holderId = state.party.find(id=> hasPassiveKind(id, 'dropReroll'));
+    if(!holderId) return;
+    pushLog(`${liverDef(holderId).name}のパッシブ「${equippedPassive(holderId).name}」が発動！ 冒険家の勘で、もう一度探してみた！`, 'reward');
+  }
+
   /* 加賀美ハヤト「加賀美インダストリアル代表取締役」: 味方が受けるダメージの一部を肩代わりする。
    * 戻り値は対象本人から差し引くダメージ量。肩代わり分は、防御力を参照する通常攻撃の場合に限り、
    * ハヤト本人が直接攻撃された場合と同じ割合(防御力の差)で軽減してから受ける。 */
@@ -8994,6 +9306,7 @@
   /* 敵の攻撃でダメージを受けた時の後処理(石神のぞみの人間+1、魔界ノりりむのぽえ+1)。 */
   function onLiverDamaged(liverId, dmg){
     if(dmg <= 0) return;
+    noteAllyDamagedForFluster(); // エリー・コニファー: 敵の行動のあとに、まとめて慌てふためく
     const p = equippedPassive(liverId);
     if(!p) return;
     if(p.kind === 'demonHuman'){
@@ -9113,6 +9426,7 @@
    * hpBeforeは被ダメージを受ける前のHP。致死ダメージや、すでに閾値以下で戦闘に入った場合は発動しない。 */
   function afterHpLoss(liverId, hpBefore){
     if(!inCombat) return;
+    tryEscapeMagic(liverId); // 夜見れな: HPが閾値以下になった味方を箱に隠す
     const p = equippedPassive(liverId);
     if(!p || p.kind !== 'onceHealAtHalf') return;
     const ls = liverState(liverId);
@@ -9422,6 +9736,7 @@
    * 常時発動系のためログは出さない。 */
   function applyRoundStartPassives(){
     const alive = alivePartyIds();
+    clearPotionBuffs(); // 葉加瀬冬雪の攻撃薬は、そのラウンドの間だけ効く
     const restoreMp = (id, ratio)=>{
       const ls = liverState(id);
       ls.mp = Math.min(ls.maxMp, ls.mp + Math.max(1, Math.round(ls.maxMp * ratio)));
@@ -9509,6 +9824,12 @@
         applyAngelRoundStart(holderId, p, alive);
       } else if(p.kind === 'alchemyExchange'){
         applyAlchemyExchange(holderId, p, alive);
+      } else if(p.kind === 'songRamp'){
+        applySongRamp(holderId, p, alive);
+      } else if(p.kind === 'newbieFade'){
+        applyNewbieFade(holderId, p);
+      } else if(p.kind === 'potionMaker'){
+        applyPotionMaker(holderId, p, alive);
       }
     });
     // 夕陽リリ「未来人」: 戦闘不能中のラウンド開始ごとに復帰までのカウントを進め、0になったら復帰させる
@@ -10591,11 +10912,20 @@
     const { dropMult, goldMult } = partyLootMult();
     const dungeonLevel = currentDungeonDef().level;
     let droppedItem = null;
-    if(Math.random() < 0.42 * dropMult){
+    let dropped = Math.random() < 0.42 * dropMult;
+    let rerolled = false;
+    const rerollMult = dropRerollMult();
+    if(!dropped && rerollMult > 0 && Math.random() < 0.42 * dropMult * rerollMult){
+      // ラトナ・プティ: 外れたら、確率を半分にして1度だけ再抽選する
+      dropped = true;
+      rerolled = true;
+    }
+    if(dropped){
       const type = Math.random() < 0.5 ? 'weapon' : 'armor';
       const item = makeItem(type, dungeonLevel, depth);
       if(addItemToInventory(item)){
         droppedItem = item;
+        if(rerolled) dropRerollLog();
       }
     }
     if(Math.random() < 0.3){
@@ -10688,7 +11018,7 @@
     const name = liverDef(liverId).name;
     registerAttackType(liverId, 'normal');
     const tarot = tarotMods(liverId);
-    const affixMult = weaponAffixDamageMult(liverId) * (powerMult || 1) * (tarot && tarot.normal ? 1 + tarot.normal : 1); // powerMult: 追加行動(社築)などで威力を下げる時だけ指定
+    const affixMult = weaponAffixDamageMult(liverId) * (powerMult || 1) * (tarot && tarot.normal ? 1 + tarot.normal : 1) * chainAttackMult(liverId); // powerMult: 追加行動(社築)などで威力を下げる時だけ指定
     const drainSuffix = (dmg) => {
       const drained = applyOnHitMpDrain(liverId, dmg);
       return drained > 0 ? ` (MP+${drained})` : '';
@@ -10745,6 +11075,8 @@
       });
     }
     const chosen = weightedPick(pool);
+    recordPotionAction(liverId, chosen ? 'skill' : 'normal'); // 葉加瀬冬雪: 直近の行動を記録
+    if(chosen) resetChainAttack(liverId); // 葉山舞鈴: スキルを使うと連続攻撃が途切れる
 
     /* 攻撃命中時、りりむの「ばあっ！」等によるMP吸収をログ末尾に追記するための小ヘルパー */
     const drainSuffix = (dmg) => {
@@ -10905,6 +11237,7 @@
     if(!target){
       // 全滅済み(念のため)。語部の霊体だけが残っている間は、敵は霊体を捉えられず何もできない
       if(state.party.some(isGhost)) pushLog(`${combatEnemy.name}は霊体を捉えられない……！`, 'system', true);
+      else if(state.party.some(isHidden)) pushLog(`${combatEnemy.name}は箱の中の相手を捉えられず、攻撃が空を切った！`, 'system', true);
       return;
     }
     const enemySilenced = !!(combatEnemy.statusEffects && combatEnemy.statusEffects.silence);
@@ -10913,13 +11246,15 @@
       pushLog(`${combatEnemy.name}は沈黙して、溜めていた力が霧散した！`, 'system', true);
     }
     target = applyCoverRedirect(target);
-    const targetName = liverDef(target).name;
+    let targetName = liverDef(target).name;
 
     if(combatEnemy.charging){
       const skill = combatEnemy.charging;
       combatEnemy.charging = null;
+      const guard = applyHeroGuard(target); // エクス・アルビオ: 大技を代わりに引き受ける
+      target = guard.target; targetName = liverDef(target).name;
       if(tryDodgeAttack(target)) return;
-      const raw = Math.max(1, Math.round(effectiveEnemyAtk() * skill.mult) + rnd(-1,2));
+      const raw = Math.max(1, Math.round((Math.max(1, Math.round(effectiveEnemyAtk() * skill.mult) + rnd(-1,2))) * guard.mult));
       const dmg = applyDamageToLiver(target, raw, skill.element);
       pushLog(`${(skill.executeText || (combatEnemy.name+'の渾身の一撃！')).replace('{name}', combatEnemy.name)} ${targetName}が ${dmg} のダメージを受けた。`, 'danger', true);
       checkLiverKO(target);
@@ -10944,8 +11279,10 @@
         pushLog((triggered.warnText || `${combatEnemy.name}が力を溜めている……`).replace('{name}', combatEnemy.name), 'system');
         return;
       }
+      const guard = applyHeroGuard(target); // エクス・アルビオ: 痛恨の技を代わりに引き受ける
+      target = guard.target; targetName = liverDef(target).name;
       if(tryDodgeAttack(target)) return;
-      const raw = Math.max(1, Math.round(effectiveEnemyAtk() * triggered.mult) + rnd(-1,2));
+      const raw = Math.max(1, Math.round((Math.max(1, Math.round(effectiveEnemyAtk() * triggered.mult) + rnd(-1,2))) * guard.mult));
       const dmg = applyDamageToLiver(target, raw, triggered.element);
       pushLog(`${combatEnemy.name}の「${triggered.name}」！ ${targetName}が防御を貫く ${dmg} の痛恨の一撃を受けた！`, 'danger', true);
       checkLiverKO(target);
@@ -10987,6 +11324,7 @@
     flushPendingCounters();
     flushPassiveLogs();
     flushLethalCounters();
+    flushFluster();
     tickStatusEffects(combatEnemy.statusEffects,
       (type, eff)=>{
         if(type === 'poison' && combatEnemyHp > 0){
@@ -11004,6 +11342,7 @@
         pushLog(`${combatEnemy.name}の「${statusEffectLabel(type)}」の効果が切れた。`, 'system', true);
       }
     );
+    revealHiddenMembers(); // 夜見れな: 敵の行動が1回終わったら、箱の中の味方が姿を現す
   }
 
   function checkLiverKO(liverId){
@@ -11546,7 +11885,16 @@
     ds.bossKillCount = (ds.bossKillCount||0) + 1;
     ds.progress = 0; ds.depth = 0;
 
-    const drop = rollPrismDrop(dungeonDef.floorNum, true);
+    let drop = rollPrismDrop(dungeonDef.floorNum, true);
+    const rerollMult = dropRerollMult();
+    if(rerollMult > 0 && !drop.equip){
+      // ラトナ・プティ: 装備が外れたら、確率を半分にして1度だけ再抽選する(素材の救済は重ねない)
+      const again = rollPrismDrop(dungeonDef.floorNum, true, rerollMult);
+      if(again.equip){
+        drop = again;
+        dropRerollLog();
+      }
+    }
     if(drop.equip) addItemToInventory(drop.equip);
     if(drop.materialQty > 0) grantPrismMaterial(drop.materialQty);
 
@@ -15125,7 +15473,14 @@
     const buffChip = bf.battleBuff
       ? resourceChip('rising', `戦闘中バフ:攻撃力+${Math.round((bf.battleBuff.atk || 0) * 100)}%・防御力+${Math.round((bf.battleBuff.def || 0) * 100)}%(戦闘終了まで)`, {awaken:true})
       : '';
-    return barrierChip + contractChip + angelChip + buffChip + renderOwnPassiveChips(id);
+    // 夜見れなの脱出マジック(箱の中)・葉加瀬冬雪の攻撃薬は、効果を受けているメンバーのアイコン行に出す
+    const hiddenChip = bf.hidden
+      ? resourceChip('door', '箱の中に隠れている(次の敵の行動が終わるまで狙われない・現れるとHPが回復)', {awaken:true})
+      : '';
+    const potionChip = bf.potionBuff
+      ? resourceChip('can', `攻撃薬:攻撃力+${Math.round((bf.potionBuff.atk || 0) * 100)}%・防御力${Math.round((bf.potionBuff.def || 0) * 100)}%(このラウンドの間)`, {awaken:true})
+      : '';
+    return barrierChip + contractChip + angelChip + buffChip + hiddenChip + potionChip + renderOwnPassiveChips(id);
   }
   function renderOwnPassiveChips(id){
     const p = equippedPassive(id);
@@ -15221,6 +15576,40 @@
     }
     if(p.kind === 'consecutiveBattleExp'){
       return resourceChip('book', `連続戦闘${studyStreak}回:獲得経験値+${Math.round(Math.min(p.maxBonus||0, studyStreak*(p.perBattle||0))*100)}%`, {count:studyStreak, dim:studyStreak === 0});
+    }
+    if(p.kind === 'heroGuard'){
+      const left = Math.max(0, (p.maxUses || 3) - (flags.heroUses || 0));
+      return resourceChip('shield', `英雄:あと${left}回、敵の大技を代わりに引き受けられる(ダメージ-${Math.round((p.reduce || 0) * 100)}%)`, {count:left, dim:left <= 0});
+    }
+    if(p.kind === 'songRamp'){
+      const n = flags.songStacks || 0;
+      return resourceChip('rising', `歌の盛り上がり:味方全員の攻撃力+${Math.round(n * (p.perRound || 0) * 100)}%(最大+${Math.round((p.maxStacks || 5) * (p.perRound || 0) * 100)}%)`, {count:n, dim:n === 0});
+    }
+    if(p.kind === 'chainAttack'){
+      const n = flags.chain || 0;
+      return resourceChip('awaken', `連続攻撃×${n}:次の通常攻撃の威力+${Math.round(n * (p.perStack || 0) * 100)}%(スキルで途切れる)`, {count:n, dim:n === 0, awaken:n >= (p.maxStacks || 4)});
+    }
+    if(p.kind === 'mpAtkScale'){
+      return resourceChip('moon', `魔力の満ち:攻撃力+${Math.round((mpAtkScaleMult(id) - 1) * 100)}%(最大+${Math.round((p.atk || 0) * 100)}%)`, {});
+    }
+    if(p.kind === 'potionMaker'){
+      const hist = flags.potionHist || [];
+      const label = hist.map(h=> h === 'skill' ? 'スキル' : '通常攻撃').join(' → ') || 'まだ行動していない';
+      return resourceChip('can', `直近の行動: ${label}${flags.potionInfo ? ` / 今ラウンドの薬: ${flags.potionInfo}` : ''}`, {dim:!flags.potionInfo});
+    }
+    if(p.kind === 'escapeMagic'){
+      return resourceChip('door', flags.escapeUsed ? '脱出マジック:使用済み' : '脱出マジック:待機中(味方のHPが30%以下で、その味方を隠す)', {dim:!!flags.escapeUsed});
+    }
+    if(p.kind === 'thunderMastery'){
+      return resourceChip('star', '雷魔法の極意:雷属性の魔法は、弱点でなくても弱点時の威力', {dim:true});
+    }
+    if(p.kind === 'newbieFade'){
+      const b = flags.newbieBonus || 0;
+      return resourceChip('hourglass', b > 0 ? `新人のやる気:味方全員の攻撃力・防御力+${Math.round(b * 100)}%(ラウンドごとに下がる)` : '新人のやる気:使い切った', {count:Math.round(b * 100), dim:b <= 0});
+    }
+    if(p.kind === 'flusterSupport'){
+      const n = flags.flusterStacks || 0;
+      return resourceChip('shield', `慌てふためき:味方全員の防御力+${Math.round(n * (p.def || 0) * 100)}%(最大+${Math.round((p.maxStacks || 5) * (p.def || 0) * 100)}%)`, {count:n, dim:n === 0});
     }
     return '';
   }
