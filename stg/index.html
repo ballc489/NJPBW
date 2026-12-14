@@ -11116,7 +11116,9 @@
    * 手に入れた」ログと台詞(アイテム獲得時)の順序をコントロールするため、
    * アイテム発見時のpushLog自体は呼び出し側の責務とする(ゴールドは
    * 台詞の対象外なのでここで即pushLogして問題ない)。 */
-  function maybeDropItem(depth){
+  /* victoryGold: trueなら戦闘勝利時の「ゴールド確定ドロップ」(額の式は下記)。
+   * falseなら探索イベント(崩れた棚など)用の従来仕様(30%で、額は従来式)。 */
+  function maybeDropItem(depth, victoryGold){
     const { dropMult, goldMult } = partyLootMult();
     const dungeonLevel = currentDungeonDef().level;
     let droppedItem = null;
@@ -11136,7 +11138,13 @@
         if(rerolled) dropRerollLog();
       }
     }
-    if(Math.random() < 0.3){
+    if(victoryGold){
+      // 戦闘勝利時は必ずゴールドを落とす。基本額は従来の期待値(30%×(4+1.5×深度+0〜6))より約1割低い。
+      // 基本額 = 1.2 + 0.4×深度 + 0〜1.4(平均 1.9+0.4×深度)。ゴールド増加系パッシブの倍率はこの後に掛ける。
+      const g = Math.max(1, Math.round((1.2 + depth*0.4 + Math.random()*1.4) * goldMult));
+      state.gold += g;
+      pushLog(`${g}ゴールド手に入れた。`, 'reward');
+    } else if(Math.random() < 0.3){
       const g = Math.round((4 + depth*1.5 + Math.random()*6) * goldMult);
       state.gold += g;
       pushLog(`${g}ゴールド手に入れた。`, 'reward');
@@ -11685,7 +11693,7 @@
           return;
         }
 
-        const wonItem = maybeDropItem(ds.depth);
+        const wonItem = maybeDropItem(ds.depth, true);
         if(wonItem) pushLog(`「${wonItem.name}」を手に入れた。`, 'reward');
 
         if(combatEnemy.isDungeonBoss){
