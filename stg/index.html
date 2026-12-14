@@ -6297,6 +6297,12 @@
       return;
     }
 
+    // 健屋花那「手洗いうがいしたぞ健屋」: 予防効果中の味方は、敵からの状態異常・デバフを受けない
+    if(casterIsEnemy && target !== 'enemy' && STATUS_EFFECT_ICONS[effect.type]
+      && STATUS_EFFECT_ICONS[effect.type].category !== 'buff' && isPreventImmune(target)){
+      pushLog(`${targetName}は手洗いうがいの予防効果で「${statusEffectLabel(effect.type)}」を防いだ！`, 'system', true);
+      return;
+    }
     // 状態異常耐性: 敵からプレイヤーへの状態異常付与(毒/行動不能/沈黙)だけを
     // 対象に、一定確率で付与そのものを防ぐ(すでに付いている効果を弱める
     // 「軽減」とは別の仕組み。軽減は今後実装する場合、別の効果名で区別する)。
@@ -6750,16 +6756,16 @@
    *   kind:'flusterSupport'         敵の行動で味方がダメージを受けるたび(敵の1回の行動につき1回)、味方全員のHPをhealRatio回復し防御力をdef上げる(最大maxStacks回)
    *   kind:'dropReroll'             アイテム・素材のドロップ抽選が外れたとき、確率をrerollMult倍にして1度だけ再抽選する
    *   --- 以下は8バッチ目(liver_71〜80)の専用パッシブ ---
-   *   kind:'coverHeal'              coverAllyと同じ(味方のHPがthreshold以下の時にかばう)。かばって受けたダメージのhealRatio分、かばった味方を回復する
+   *   kind:'preventHeal'            味方が行動で回復したとき(1ラウンドに1回)、その味方を回復量のextraRatio分(最大HPのextraCapまで)さらに回復し、そのラウンド中は新たな状態異常・デバフを無効にする
    *   kind:'accelStack'             自分が行動するたびに加速スタックが溜まり、攻撃力がperStackずつ上がる(最大maxStacks)。被ダメージのたびにスタックが半分になる
    *   kind:'deduction'              被ダメージのたびに推理スタックが溜まり、被ダメージがperStackずつ軽減される(最大maxStacks)。最大になると味方全員の攻撃力が戦闘終了までpartyAtk上がる(1戦闘に1度)
    *   kind:'divinePower'            通常攻撃のたびに神通力が溜まる(最大maxStacks)。次にダメージを与えるスキルで使い切り、威力がperStack×溜まった数だけ上がり、MPが最大MPのmpPerStack×溜まった数だけ回復する
    *   kind:'spotlight'              被ダメージのたびに注目スタックが溜まり、攻撃力がperStackずつ上がる(最大maxStacks)
    *   kind:'spinalTalk'             通常攻撃のたびchanceの確率でランダムな味方1人の攻撃力をbuffAtk分buffTurnsターン上げ、外れたら自分が威力extraPowerの追加攻撃を行う
-   *   kind:'magicCharge'            ダメージを与えるスキルをcycle回使うたびに魔力が満ち、次のスキルがMP消費なし&威力power分上昇(skillCycle系。geniusFlashと同じ処理)
-   *   kind:'geniusFlash'            skillCycle系。cycle回スキルを使うたびに、次のスキルがMP消費なし&威力power分上昇
-   *   kind:'callingCard'            戦闘中、自分の与ダメージがatk分上がる。持ち主が生存したまま敵を倒すと、そのドロップ率・ゴールドがdropRateMult/goldMult倍になる
-   *   kind:'horrorGuard'            持ち主が生存中、敵の攻撃力がenemyAtkDown分下がる。味方のHPがthreshold以下の時にかばい、かばうたびに自分の防御力がdef上がる(最大maxStacks回)
+   *   kind:'demonLordReturn'        ダメージを与えるスキルの威力が、経過ラウンド数×perRound分上がる(最大maxStacksラウンド分)
+   *   kind:'geniusFlash'            ダメージを与えるスキルをcycle回使うたびに、次のスキルがMP消費なし&威力power分上昇
+   *   kind:'callingCard'            戦闘中、自分の与ダメージがatk分上がる。持ち主自身の攻撃でとどめを刺すと、その戦闘で得るゴールドがgoldMult倍になる
+   *   kind:'hauntCurse'             持ち主が生存中、敵に「霊障」が取り憑き攻撃力がenemyAtkDown分下がる。霊障中の敵にダメージを与えた味方は最大HPのhealRatio分回復する
    * --------------------------------------------------------------- */
   const COSTUME_DEFS = {
     liver_1: [
@@ -7321,8 +7327,8 @@
     ],
     liver_71: [
       {key:'default', name:'通常衣装(健屋花那専用)',
-        passive:{name:'手洗いうがいしたぞ健屋', kind:'coverHeal', threshold:0.3, healRatio:0.5, always:false,
-          desc:'味方のHPが30%以下の時、その味方への攻撃を代わりに引き受ける。引き受けたダメージの50%分、かばった味方のHPが回復する(胃のマスコット「すとまっくん」の栄養補給)。'}},
+        passive:{name:'手洗いうがいしたぞ健屋', kind:'preventHeal', extraRatio:0.3, extraCap:0.08, always:false,
+          desc:'味方が回復したとき(自分を含む・1ラウンドに1回)、その味方のHPが回復した量の30%(最大HPの8%まで)さらに回復し、そのラウンド中は新たな状態異常・デバフを受けなくなる。'}},
       {key:'common', name:'共通衣装',
         passive:{name:'共通衣装スキル(仮)', kind:'statMult', stat:'def', mult:1.2, always:true,
           desc:'(仮設定・後日差し替え予定) 常時、防御力が20%上昇する。'}}
@@ -7369,16 +7375,16 @@
     ],
     liver_77: [
       {key:'default', name:'通常衣装(えま★おうがすと専用)',
-        passive:{name:'ばちこーん★', kind:'magicCharge', cycle:4, power:0.4, always:false,
-          desc:'スキルを4回使うたびに魔力が満ち、次のスキルはMP消費なしで威力が40%上がる。'}},
+        passive:{name:'ばちこーん★', kind:'demonLordReturn', perRound:0.06, maxStacks:6, always:false,
+          desc:'戦闘が長引くほど魔王の力が戻り、ダメージを与えるスキルの威力が、ラウンドが進むごとに6%ずつ上昇する(最大+36%)。'}},
       {key:'common', name:'共通衣装',
         passive:{name:'共通衣装スキル(仮)', kind:'lowHpAtkBoost', threshold:0.3, mult:1.25, always:false,
           desc:'(仮設定・後日差し替え予定) 自身のHPが30%以下のとき、攻撃力が25%上昇する。'}}
     ],
     liver_78: [
       {key:'default', name:'通常衣装(ルイス・キャミー専用)',
-        passive:{name:'予告状：今宵あなたのハートを頂きます', kind:'callingCard', atk:0.2, dropRateMult:1.25, goldMult:1.25, always:false,
-          desc:'戦闘開始時に敵へ予告状を送りつけ、戦闘中の自分の与ダメージが20%上昇する。持ち主が生存したまま敵を倒すと、そのドロップ率とゴールド獲得量が25%上昇する(戦闘ごとに新しい標的)。'}},
+        passive:{name:'予告状：今宵あなたのハートを頂きます', kind:'callingCard', atk:0.2, goldMult:1.5, always:false,
+          desc:'戦闘中、自分の与ダメージが20%上昇する。自分の攻撃でとどめを刺すと、その戦闘で得るゴールドが50%増える(予告状の獲物を仕留めた報酬)。'}},
       {key:'common', name:'共通衣装',
         passive:{name:'共通衣装スキル(仮)', kind:'onHitMpDrain', ratio:0.15, always:true,
           desc:'(仮設定・後日差し替え予定) 常時、攻撃を命中させるたびに与えたダメージの15%をMPとして吸収する。'}}
@@ -7393,8 +7399,8 @@
     ],
     liver_80: [
       {key:'default', name:'通常衣装(ましろ爻専用)',
-        passive:{name:'都市伝説を求め深夜彷徨い歩いている', kind:'horrorGuard', threshold:0.3, enemyAtkDown:0.08, def:0.1, maxStacks:3, always:false,
-          desc:'場にいる間、敵の攻撃力が8%下がる。味方のHPが30%以下の時、その味方への攻撃を代わりに引き受け、引き受けるたびに自分の防御力が10%上昇する(最大+30%、戦闘終了でリセット)。'}},
+        passive:{name:'霊障系', kind:'hauntCurse', enemyAtkDown:0.1, healRatio:0.02, always:false,
+          desc:'場にいる間、敵に「霊障」が取り憑き、攻撃力が10%下がる。霊障中の敵にダメージを与えた味方は、最大HPの2%を回復する。'}},
       {key:'common', name:'共通衣装',
         passive:{name:'共通衣装スキル(仮)', kind:'statMult', stat:'def', mult:1.2, always:true,
           desc:'(仮設定・後日差し替え予定) 常時、防御力が20%上昇する。'}}
@@ -8501,9 +8507,8 @@
         dropMult *= (p.dropRateMult || 1);
         goldMult *= (p.goldMult || 1);
       }
-      // ルイス・キャミー: 戦闘の勝利時(持ち主が生存中)だけ、予告状の獲物としてドロップ・ゴールドが増える
-      if(p && p.kind==='callingCard' && inCombat && combatEnemy && combatEnemyHp <= 0 && liverState(id).hp > 0){
-        dropMult *= (p.dropRateMult || 1);
+      // ルイス・キャミー: 自分の攻撃でとどめを刺したときだけ、予告状の獲物を仕留めた報酬としてゴールドが増える
+      if(p && p.kind==='callingCard' && inCombat && combatEnemy && combatEnemyHp <= 0 && lastDamagerId === id && liverState(id).hp > 0){
         goldMult *= (p.goldMult || 1);
       }
       const dropPct = liverAccessoryEffects(id).dropRate || 0;
@@ -9304,50 +9309,92 @@
   /* ---------------------------------------------------------------
    * 8バッチ目(liver_71〜80)の専用パッシブ。戦闘中の状態はcombatPassiveFlagsに持つ。
    * --------------------------------------------------------------- */
-  const COVER_KINDS = ['coverAlly','coverHeal','horrorGuard'];
-  const SKILL_CYCLE_KINDS = ['magicCharge','geniusFlash'];
+  const COVER_KINDS = ['coverAlly'];
+  const SKILL_CYCLE_KINDS = ['geniusFlash'];
   function hasSkillBoostKind(p){
-    return !!p && (p.kind === 'divinePower' || SKILL_CYCLE_KINDS.includes(p.kind));
+    return !!p && (p.kind === 'divinePower' || p.kind === 'demonLordReturn' || SKILL_CYCLE_KINDS.includes(p.kind));
   }
 
-  /* 健屋花那・ましろ爻: かばう処理が成立した直後の追加効果。 */
-  function noteCoverTriggered(coverId, targetId, p){
-    const f = passiveFlags(coverId);
-    if(p.kind === 'coverHeal'){
-      f.coverFor = targetId;
-      f.coverTurn = (combatEnemy && combatEnemy.turnCount) || 0;
-    } else if(p.kind === 'horrorGuard' && (f.horrorStacks || 0) < (p.maxStacks || 3)){
-      f.horrorStacks = (f.horrorStacks || 0) + 1;
-      addBattleBuff(coverId, 0, p.def || 0);
-      queuePassiveLog(`${liverDef(coverId).name}のパッシブ「${p.name}」が発動！ 怖い話の気配に気圧されず、防御力が上がった！(防御力+${Math.round(f.horrorStacks * (p.def || 0) * 100)}%)`, 'system');
+  /* 健屋花那「手洗いうがいしたぞ健屋」: 味方が行動で回復したとき、さらに追加で回復し、そのラウンド中の新たな状態異常・デバフを無効にする。
+   * 行動の前後のHPを比べて回復を検出する(自己回復スキルなどが対象)。1ラウンドに1回。 */
+  function snapshotPartyHp(){
+    if(!inCombat || !state.party.some(id=> hasPassiveKind(id, 'preventHeal'))) return null;
+    const snap = {};
+    state.party.forEach(id=>{ const ls = liverState(id); if(ls) snap[id] = ls.hp; });
+    return snap;
+  }
+  function notePreventHeals(snap){
+    if(!snap || !inCombat || !combatEnemy) return;
+    const holderId = state.party.find(id=>{
+      const ls = liverState(id);
+      return ls && ls.hp > 0 && hasPassiveKind(id, 'preventHeal');
+    });
+    if(!holderId) return;
+    const p = equippedPassive(holderId);
+    const f = passiveFlags(holderId);
+    const round = currentRoundNo();
+    if(f.preventRound === round) return;
+    const targetId = alivePartyIds().find(id=> snap[id] > 0 && liverState(id).hp > snap[id]);
+    if(!targetId) return;
+    const ls = liverState(targetId);
+    const healed = ls.hp - snap[targetId];
+    const extra = Math.min(Math.max(1, Math.round(healed * (p.extraRatio || 0))), Math.max(1, Math.round(ls.maxHp * (p.extraCap || 0))));
+    const before = ls.hp;
+    ls.hp = Math.min(ls.maxHp, ls.hp + extra);
+    f.preventRound = round;
+    (f.immune || (f.immune = {}))[targetId] = (combatEnemy.turnCount || 0) + 1; // この後の敵の行動まで有効
+    queuePassiveLog(`${liverDef(holderId).name}のパッシブ「${p.name}」が発動！ 手洗いうがいで予防もばっちり！ ${liverDef(targetId).name}のHPがさらに${ls.hp - before}回復し、このラウンドは状態異常・デバフを受けない！`, 'reward');
+    if(targetId !== holderId) notifyPositiveEffect(targetId, holderId, false);
+  }
+  /* 健屋花那の予防効果中か(敵からの状態異常・デバフを無効にする)。 */
+  function isPreventImmune(targetId){
+    if(!inCombat || !combatEnemy) return false;
+    return state.party.some(id=>{
+      const f = combatPassiveFlags[id];
+      return f && f.immune && f.immune[targetId] === (combatEnemy.turnCount || 0);
+    });
+  }
+  /* ましろ爻「霊障系」: 霊障中の敵にダメージを与えた味方は、気力を吸い取ってHPが少し回復する。 */
+  function hauntCurseHeal(actorId){
+    const holderId = state.party.find(id=>{
+      const ls = liverState(id);
+      return ls && ls.hp > 0 && hasPassiveKind(id, 'hauntCurse');
+    });
+    const als = liverState(actorId);
+    if(!holderId || !als || als.hp <= 0 || als.hp >= als.maxHp) return;
+    const p = equippedPassive(holderId);
+    const before = als.hp;
+    als.hp = Math.min(als.maxHp, als.hp + Math.max(1, Math.round(als.maxHp * (p.healRatio || 0))));
+    pushLog(`${liverDef(actorId).name}は霊障に苦しむ${combatEnemy.name}から気力を吸い取った！(HP+${als.hp - before})`, 'system', true);
+    if(actorId !== holderId) notifyPositiveEffect(actorId, holderId, false);
+  }
+  /* えま★おうがすと「ばちこーん★」: 戦闘が長引くほど魔王の力が戻り、ダメージを与えるスキルの威力が上がる。 */
+  function prepareDemonLordBoost(liverId, skill){
+    const p = equippedPassive(liverId);
+    if(!inCombat || !p || p.kind !== 'demonLordReturn' || !combatEnemy || !skillDealsDamage(skill)) return;
+    const f = passiveFlags(liverId);
+    const rounds = Math.min(p.maxStacks || 6, combatEnemy.turnCount || 0);
+    f.skillBoost = rounds * (p.perRound || 0);
+    if(rounds >= (p.maxStacks || 6) && !f.demonFull){
+      f.demonFull = true;
+      pushLog(`${liverDef(liverId).name}のパッシブ「${p.name}」が発動！ 魔王の力が完全に戻った！ スキルの威力が+${Math.round(f.skillBoost * 100)}%！`, 'reward', true);
     }
   }
-  /* ましろ爻: 場にいる間、敵の攻撃力を下げる倍率。 */
+
+  /* ましろ爻: 霊障が取り憑いている間、敵の攻撃力を下げる倍率。 */
   function horrorAtkMult(){
     if(!inCombat || !state || !state.party) return 1;
     const id = state.party.find(hid=>{
       const ls = liverState(hid);
-      return ls && ls.hp > 0 && hasPassiveKind(hid, 'horrorGuard');
+      return ls && ls.hp > 0 && hasPassiveKind(hid, 'hauntCurse');
     });
     return id ? 1 - (equippedPassive(id).enemyAtkDown || 0) : 1;
   }
 
-  /* 被ダメージ時の後処理(健屋花那の栄養補給、早瀬走の加速減衰、シェリンの推理、星川サラの注目)。 */
+  /* 被ダメージ時の後処理(早瀬走の加速減衰、シェリンの推理、星川サラの注目)。 */
   function noteEighthBatchDamaged(liverId, p, dmg){
     const f = passiveFlags(liverId);
-    if(p.kind === 'coverHeal'){
-      const targetId = f.coverFor;
-      const sameTurn = combatEnemy && f.coverTurn === (combatEnemy.turnCount || 0);
-      f.coverFor = null;
-      const tls = targetId ? liverState(targetId) : null;
-      if(!tls || tls.hp <= 0 || !sameTurn) return;
-      const before = tls.hp;
-      tls.hp = Math.min(tls.maxHp, tls.hp + Math.max(1, Math.round(dmg * (p.healRatio || 0))));
-      if(tls.hp > before){
-        queuePassiveLog(`${liverDef(liverId).name}のパッシブ「${p.name}」が発動！ すとまっくんの栄養補給で、${liverDef(targetId).name}のHPが${tls.hp - before}回復した！`, 'reward');
-        notifyPositiveEffect(targetId, liverId, false);
-      }
-    } else if(p.kind === 'accelStack'){
+    if(p.kind === 'accelStack'){
       f.accel = Math.floor((f.accel || 0) / 2);
     } else if(p.kind === 'deduction'){
       const max = p.maxStacks || 4;
@@ -9397,7 +9444,7 @@
       performNormalAttackCore(liverId, p.extraPower || 0.5);
     }
   }
-  /* えま★おうがすと・魔使マオ: ダメージを与えるスキルをcycle回使うたびに、次のスキルがMP消費なし&威力アップ。
+  /* 魔使マオ: ダメージを与えるスキルをcycle回使うたびに、次のスキルがMP消費なし&威力アップ。
    * 戻り値: このスキルがMP消費なしか。 */
   function prepareSkillCycle(liverId, skill){
     const p = equippedPassive(liverId);
@@ -9406,9 +9453,7 @@
     if((f.cycle || 0) >= (p.cycle || 3)){
       f.cycle = 0;
       f.skillBoost = p.power || 0;
-      pushLog(p.kind === 'magicCharge'
-        ? `${liverDef(liverId).name}のパッシブ「${p.name}」が発動！ 魔力が満ち溢れ、「${skill.name}」がMP消費なしで威力アップ！`
-        : `${liverDef(liverId).name}のパッシブ「${p.name}」が発動！ 天才的なひらめき！ 「${skill.name}」がMP消費なしで威力アップ！`, 'reward', true);
+      pushLog(`${liverDef(liverId).name}のパッシブ「${p.name}」が発動！ 天才的なひらめき！ 「${skill.name}」がMP消費なしで威力アップ！`, 'reward', true);
       return true;
     }
     f.cycle = (f.cycle || 0) + 1;
@@ -9518,6 +9563,7 @@
     if(combatEnemyHp < enemyHpBefore && state.party.some(hid=> hasPassiveKind(hid, 'openingFirstActionBoost'))){
       passiveFlags(liverId).firstBoostUsed = true;
     }
+    if(combatEnemy && combatEnemyHp < enemyHpBefore) hauntCurseHeal(liverId); // ましろ爻: 霊障中の敵を攻撃した味方が回復
     const p = equippedPassive(liverId);
     if(!p) return;
     const flags = passiveFlags(liverId);
@@ -9731,8 +9777,8 @@
         applyBossPartyBuff(id, p);
       } else if(p.kind === 'callingCard'){
         pushLog(`${liverDef(id).name}のパッシブ「${p.name}」が発動！ ${combatEnemy.name}に予告状を叩きつけた！ 標的への与ダメージが上がる！`, 'system', true);
-      } else if(p.kind === 'horrorGuard'){
-        pushLog(`${liverDef(id).name}のパッシブ「${p.name}」が発動！ 場がひんやりと冷え込み、${combatEnemy.name}の攻撃力が下がった！`, 'system', true);
+      } else if(p.kind === 'hauntCurse'){
+        pushLog(`${liverDef(id).name}のパッシブ「${p.name}」が発動！ 場がひんやりと冷え込み、${combatEnemy.name}に霊障が取り憑いた！ 攻撃力が下がる！`, 'system', true);
       } else if(p.kind === 'morningGreeting'){
         // 本間ひまわり「おはござ」: パーティ全員のMPが回復し、数ターンの間、攻撃力が上がる
         const boosted = [];
@@ -11253,7 +11299,8 @@
       return;
     }
 
-    const freeCast = prepareSkillCycle(liverId, chosen); // えま★おうがすと・魔使マオ: MP消費なしの回
+    const freeCast = prepareSkillCycle(liverId, chosen); // 魔使マオ: MP消費なしの回
+    prepareDemonLordBoost(liverId, chosen); // えま★おうがすと: 戦闘が長引くほど威力アップ
     const mpCost = freeCast ? 0 : Math.max(0, Math.round(chosen.mpCost * passiveStatMult(liverId,'mpCost') * partyMpCostMult()));
     ls.mp -= mpCost;
     if(skillDealsDamage(chosen)) registerAttackType(liverId, 'skill:' + chosen.key);
@@ -11321,7 +11368,9 @@
       pushLog(`${name}はまだ動けない！`, 'system', true);
     } else {
       const enemyHpBefore = combatEnemyHp;
+      const hpSnap = snapshotPartyHp(); // 健屋花那: 行動による回復を検出する
       playerTurnActionInner(liverId, silenced);
+      notePreventHeals(hpSnap);
       afterPlayerAction(liverId, enemyHpBefore);
       maybeExtraAction(liverId);
     }
@@ -15775,8 +15824,9 @@
       const n = flags.flusterStacks || 0;
       return resourceChip('shield', `慌てふためき:味方全員の防御力+${Math.round(n * (p.def || 0) * 100)}%(最大+${Math.round((p.maxStacks || 5) * (p.def || 0) * 100)}%)`, {count:n, dim:n === 0});
     }
-    if(p.kind === 'coverHeal'){
-      return resourceChip('can', `栄養補給:HP${Math.round((p.threshold || 0) * 100)}%以下の味方をかばい、受けたダメージの${Math.round((p.healRatio || 0) * 100)}%分その味方を回復する`, {dim:true});
+    if(p.kind === 'preventHeal'){
+      const used = flags.preventRound === currentRoundNo();
+      return resourceChip('can', used ? '予防:このラウンドは発動済み(味方が回復すると追加回復・状態異常を防ぐ)' : '予防:待機中(味方が回復すると追加回復し、このラウンドは状態異常・デバフを防ぐ)', {dim:used});
     }
     if(p.kind === 'accelStack'){
       const n = flags.accel || 0;
@@ -15797,18 +15847,20 @@
     if(p.kind === 'spinalTalk'){
       return resourceChip('awaken', '脊髄トーク:通常攻撃のたび、味方の攻撃力アップか自分の追加攻撃が起きる', {dim:true});
     }
-    if(p.kind === 'magicCharge' || p.kind === 'geniusFlash'){
+    if(p.kind === 'geniusFlash'){
       const n = flags.cycle || 0, need = p.cycle || 3;
       const ready = n >= need;
-      const label = p.kind === 'magicCharge' ? '魔力充填' : '天才のひらめき';
-      return resourceChip('star', ready ? `${label}完了:次のスキルはMP消費なしで威力+${Math.round((p.power || 0) * 100)}%` : `${label}${n}/${need}(スキルを使うたびに溜まる)`, {count:n, dim:n === 0, awaken:ready});
+      return resourceChip('star', ready ? `天才のひらめき完了:次のスキルはMP消費なしで威力+${Math.round((p.power || 0) * 100)}%` : `天才のひらめき${n}/${need}(スキルを使うたびに溜まる)`, {count:n, dim:n === 0, awaken:ready});
+    }
+    if(p.kind === 'demonLordReturn'){
+      const r = Math.min(p.maxStacks || 6, (combatEnemy && combatEnemy.turnCount) || 0);
+      return resourceChip('moon', `魔王の力:スキルの威力+${Math.round(r * (p.perRound || 0) * 100)}%(最大+${Math.round((p.maxStacks || 6) * (p.perRound || 0) * 100)}%・ラウンドが進むほど戻る)`, {count:r, dim:r === 0, awaken:r >= (p.maxStacks || 6)});
     }
     if(p.kind === 'callingCard'){
-      return resourceChip('card', `予告状:${combatEnemy ? combatEnemy.name : '敵'}への与ダメージ+${Math.round((p.atk || 0) * 100)}%(倒すとドロップ・ゴールドアップ)`, {awaken:true});
+      return resourceChip('card', `予告状:${combatEnemy ? combatEnemy.name : '敵'}への与ダメージ+${Math.round((p.atk || 0) * 100)}%(自分のとどめでゴールドアップ)`, {awaken:true});
     }
-    if(p.kind === 'horrorGuard'){
-      const n = flags.horrorStacks || 0;
-      return resourceChip('ghost', `怖い話:敵の攻撃力-${Math.round((p.enemyAtkDown || 0) * 100)}%・かばうたびに防御力アップ(現在+${Math.round(n * (p.def || 0) * 100)}%)`, {count:n, dim:n === 0});
+    if(p.kind === 'hauntCurse'){
+      return resourceChip('ghost', `霊障:${combatEnemy ? combatEnemy.name : '敵'}の攻撃力-${Math.round((p.enemyAtkDown || 0) * 100)}%・霊障中の敵を攻撃した味方はHPが回復する`, {awaken:true});
     }
     return '';
   }
