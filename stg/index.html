@@ -6160,7 +6160,7 @@
   /* 継続効果を反映した敵の実効ATK/DEF。最終的な実数値は1を下回らない
    * (倍率自体には下限を設けない)。 */
   function effectiveEnemyAtk(){
-    const mult = statusStatMult(combatEnemy.statusEffects, 'atkBuff', 'atkDebuff');
+    const mult = statusStatMult(combatEnemy.statusEffects, 'atkBuff', 'atkDebuff') * horrorAtkMult(); // ましろ爻: 場にいる間、敵の攻撃力が下がる
     return Math.max(1, Math.round(combatEnemy._atk * mult));
   }
   function effectiveEnemyDef(){
@@ -6749,6 +6749,17 @@
    *   kind:'newbieFade'             味方全員の攻撃力・防御力が、第1ラウンドはstart、毎ラウンドperRoundずつ下がり0で止まる(持ち主が生存中のみ)
    *   kind:'flusterSupport'         敵の行動で味方がダメージを受けるたび(敵の1回の行動につき1回)、味方全員のHPをhealRatio回復し防御力をdef上げる(最大maxStacks回)
    *   kind:'dropReroll'             アイテム・素材のドロップ抽選が外れたとき、確率をrerollMult倍にして1度だけ再抽選する
+   *   --- 以下は8バッチ目(liver_71〜80)の専用パッシブ ---
+   *   kind:'coverHeal'              coverAllyと同じ(味方のHPがthreshold以下の時にかばう)。かばって受けたダメージのhealRatio分、かばった味方を回復する
+   *   kind:'accelStack'             自分が行動するたびに加速スタックが溜まり、攻撃力がperStackずつ上がる(最大maxStacks)。被ダメージのたびにスタックが半分になる
+   *   kind:'deduction'              被ダメージのたびに推理スタックが溜まり、被ダメージがperStackずつ軽減される(最大maxStacks)。最大になると味方全員の攻撃力が戦闘終了までpartyAtk上がる(1戦闘に1度)
+   *   kind:'divinePower'            通常攻撃のたびに神通力が溜まる(最大maxStacks)。次にダメージを与えるスキルで使い切り、威力がperStack×溜まった数だけ上がり、MPが最大MPのmpPerStack×溜まった数だけ回復する
+   *   kind:'spotlight'              被ダメージのたびに注目スタックが溜まり、攻撃力がperStackずつ上がる(最大maxStacks)
+   *   kind:'spinalTalk'             通常攻撃のたびchanceの確率でランダムな味方1人の攻撃力をbuffAtk分buffTurnsターン上げ、外れたら自分が威力extraPowerの追加攻撃を行う
+   *   kind:'magicCharge'            ダメージを与えるスキルをcycle回使うたびに魔力が満ち、次のスキルがMP消費なし&威力power分上昇(skillCycle系。geniusFlashと同じ処理)
+   *   kind:'geniusFlash'            skillCycle系。cycle回スキルを使うたびに、次のスキルがMP消費なし&威力power分上昇
+   *   kind:'callingCard'            戦闘中、自分の与ダメージがatk分上がる。持ち主が生存したまま敵を倒すと、そのドロップ率・ゴールドがdropRateMult/goldMult倍になる
+   *   kind:'horrorGuard'            持ち主が生存中、敵の攻撃力がenemyAtkDown分下がる。味方のHPがthreshold以下の時にかばい、かばうたびに自分の防御力がdef上がる(最大maxStacks回)
    * --------------------------------------------------------------- */
   const COSTUME_DEFS = {
     liver_1: [
@@ -7310,80 +7321,80 @@
     ],
     liver_71: [
       {key:'default', name:'通常衣装(健屋花那専用)',
-        passive:{name:'手洗いうがいしたぞ健屋', kind:'coverAlly', threshold:0.3, always:false,
-          desc:'味方のHPが30%以下の時、その味方への攻撃を代わりに引き受ける。'}},
+        passive:{name:'手洗いうがいしたぞ健屋', kind:'coverHeal', threshold:0.3, healRatio:0.5, always:false,
+          desc:'味方のHPが30%以下の時、その味方への攻撃を代わりに引き受ける。引き受けたダメージの50%分、かばった味方のHPが回復する(胃のマスコット「すとまっくん」の栄養補給)。'}},
       {key:'common', name:'共通衣装',
         passive:{name:'共通衣装スキル(仮)', kind:'statMult', stat:'def', mult:1.2, always:true,
           desc:'(仮設定・後日差し替え予定) 常時、防御力が20%上昇する。'}}
     ],
     liver_72: [
       {key:'default', name:'通常衣装(早瀬走専用)',
-        passive:{name:'いくＺ!!', kind:'allyActionStack', perStack:0.05, maxStacks:6, always:true,
-          desc:'常時、仲間が行動するたびに攻撃力が少しずつ上昇していく(戦闘終了でリセット、最大+30%)。'}},
+        passive:{name:'いくＺ!!', kind:'accelStack', perStack:0.08, maxStacks:5, always:false,
+          desc:'自分が行動するたびに加速スタックが溜まり、攻撃力が8%ずつ上昇する(最大+40%)。攻撃を受けるとスタックが半分になる(戦闘終了でリセット)。'}},
       {key:'common', name:'共通衣装',
         passive:{name:'共通衣装スキル(仮)', kind:'battleStartPartyBuff', mult:1.15, turns:2, always:false,
           desc:'(仮設定・後日差し替え予定) 戦闘開始直後の2ターンの間、パーティ全体の攻撃力が15%上昇する。'}}
     ],
     liver_73: [
       {key:'default', name:'通常衣装(シェリン・バーガンディ専用)',
-        passive:{name:'すごく解決する', kind:'lowEnemyHpBoost', threshold:0.3, mult:1.2, always:false,
-          desc:'敵の残りHPが30%以下の間、自分の与ダメージが20%上昇する。'}},
+        passive:{name:'すごく解決する', kind:'deduction', perStack:0.05, maxStacks:4, partyAtk:0.08, always:false,
+          desc:'敵の攻撃を受けるたびに推理が進み、被ダメージが5%ずつ軽減される(最大-20%)。推理が出揃うと敵の弱点を看破し、戦闘終了までパーティ全員の攻撃力が8%上昇する。'}},
       {key:'common', name:'共通衣装',
         passive:{name:'共通衣装スキル(仮)', kind:'coverAlly', threshold:0.3, always:false,
           desc:'(仮設定・後日差し替え予定) 味方のHPが30%以下の時、その味方への攻撃を代わりに引き受ける。'}}
     ],
     liver_74: [
       {key:'default', name:'通常衣装(フミ専用)',
-        passive:{name:'待機圏突入 かしこみ...かしこみ...', kind:'partyMpCostReduce', mult:0.9, always:true,
-          desc:'常時、パーティ全員のスキルMP消費が10%軽減される。'}},
+        passive:{name:'待機圏突入 かしこみ...かしこみ...', kind:'divinePower', perStack:0.2, maxStacks:3, mpPerStack:0.05, always:false,
+          desc:'スキルを使わず通常攻撃した行動のたびに神通力が溜まる(最大3)。次にダメージを与えるスキルを使うとき、神通力を使い切って威力が20%×溜まった数だけ上がり、MPも最大MPの5%×溜まった数だけ回復する。'}},
       {key:'common', name:'共通衣装',
         passive:{name:'共通衣装スキル(仮)', kind:'lowHpMitigate', threshold:0.3, mult:0.8, always:false,
           desc:'(仮設定・後日差し替え予定) 自身のHPが30%以下のとき、被ダメージが20%軽減される。'}}
     ],
     liver_75: [
       {key:'default', name:'通常衣装(星川サラ専用)',
-        passive:{name:'何をしてもかわいい（自分が）', kind:'statMult', stat:'atk', mult:1.2, always:true,
-          desc:'常時、攻撃力が20%上昇する。'}},
+        passive:{name:'何をしてもかわいい（自分が）', kind:'spotlight', perStack:0.08, maxStacks:5, always:false,
+          desc:'敵の攻撃を受けるたびに注目が集まり、攻撃力が8%ずつ上昇する(最大+40%、戦闘終了でリセット)。'}},
       {key:'common', name:'共通衣装',
         passive:{name:'共通衣装スキル(仮)', kind:'allyActionStack', perStack:0.05, maxStacks:6, always:true,
           desc:'(仮設定・後日差し替え予定) 常時、仲間が行動するたびに攻撃力が少しずつ上昇していく(戦闘終了でリセット、最大+30%)。'}}
     ],
     liver_76: [
       {key:'default', name:'通常衣装(山神カルタ専用)',
-        passive:{name:'今が、世に放たれるとき。', kind:'battleStartPartyBuff', mult:1.15, turns:2, always:false,
-          desc:'戦闘開始直後の2ターンの間、パーティ全体の攻撃力が15%上昇する。'}},
+        passive:{name:'世に放たれてしまった', kind:'spinalTalk', chance:0.5, buffAtk:0.12, buffTurns:2, extraPower:0.5, always:false,
+          desc:'通常攻撃のたびに脊髄でしゃべり出し、50%の確率で味方1人の攻撃力が2ターン12%上昇し、残りの50%で自分が威力50%の追加攻撃を行う。'}},
       {key:'common', name:'共通衣装',
         passive:{name:'共通衣装スキル(仮)', kind:'lootBonus', dropRateMult:1.25, goldMult:1.25, always:true,
           desc:'(仮設定・後日差し替え予定) 常時、ダンジョンでのアイテムドロップ率とゴールド獲得量が25%上昇する。'}}
     ],
     liver_77: [
       {key:'default', name:'通常衣装(えま★おうがすと専用)',
-        passive:{name:'ばちこーん★', kind:'onHitMpDrain', ratio:0.2, always:true,
-          desc:'常時、攻撃を命中させるたびに与えたダメージの20%をMPとして吸収する。'}},
+        passive:{name:'ばちこーん★', kind:'magicCharge', cycle:4, power:0.4, always:false,
+          desc:'スキルを4回使うたびに魔力が満ち、次のスキルはMP消費なしで威力が40%上がる。'}},
       {key:'common', name:'共通衣装',
         passive:{name:'共通衣装スキル(仮)', kind:'lowHpAtkBoost', threshold:0.3, mult:1.25, always:false,
           desc:'(仮設定・後日差し替え予定) 自身のHPが30%以下のとき、攻撃力が25%上昇する。'}}
     ],
     liver_78: [
       {key:'default', name:'通常衣装(ルイス・キャミー専用)',
-        passive:{name:'今宵あなたのハートを頂きます。ミッションスタート！', kind:'lootBonus', dropRateMult:1.25, goldMult:1.25, always:true,
-          desc:'常時、ダンジョンでのアイテムドロップ率とゴールド獲得量が25%上昇する。'}},
+        passive:{name:'予告状：今宵あなたのハートを頂きます', kind:'callingCard', atk:0.2, dropRateMult:1.25, goldMult:1.25, always:false,
+          desc:'戦闘開始時に敵へ予告状を送りつけ、戦闘中の自分の与ダメージが20%上昇する。持ち主が生存したまま敵を倒すと、そのドロップ率とゴールド獲得量が25%上昇する(戦闘ごとに新しい標的)。'}},
       {key:'common', name:'共通衣装',
         passive:{name:'共通衣装スキル(仮)', kind:'onHitMpDrain', ratio:0.15, always:true,
           desc:'(仮設定・後日差し替え予定) 常時、攻撃を命中させるたびに与えたダメージの15%をMPとして吸収する。'}}
     ],
     liver_79: [
       {key:'default', name:'通常衣装(魔使マオ専用)',
-        passive:{name:'天才、秀才、何でもできる…言ってて悲しくなってきちゃった', kind:'statMult', stat:'mpCost', mult:0.85, always:true,
-          desc:'常時、スキルのMP消費が15%軽減される。'}},
+        passive:{name:'天才☆秀才☆魔使マオ☆', kind:'geniusFlash', cycle:3, power:0.25, always:false,
+          desc:'スキルを3回使うたびに天才的なひらめきが降りてきて、次のスキルはMP消費なしで威力が25%上がる。'}},
       {key:'common', name:'共通衣装',
         passive:{name:'共通衣装スキル(仮)', kind:'randomAllyBoon', chance:0.18, healRatio:0.15, always:false,
           desc:'(仮設定・後日差し替え予定) 戦闘中、毎ラウンド18%の確率で味方の誰かのHPが15%回復する。'}}
     ],
     liver_80: [
       {key:'default', name:'通常衣装(ましろ爻専用)',
-        passive:{name:'友達だよ。みんなはファンじゃない。僕の友達だ', kind:'coverAlly', threshold:0.3, always:false,
-          desc:'味方のHPが30%以下の時、その味方への攻撃を代わりに引き受ける。'}},
+        passive:{name:'みんなはファンじゃない。僕の友達だ', kind:'horrorGuard', threshold:0.3, enemyAtkDown:0.08, def:0.1, maxStacks:3, always:false,
+          desc:'場にいる間、敵の攻撃力が8%下がる。味方のHPが30%以下の時、その味方への攻撃を代わりに引き受け、引き受けるたびに自分の防御力が10%上昇する(最大+30%、戦闘終了でリセット)。'}},
       {key:'common', name:'共通衣装',
         passive:{name:'共通衣装スキル(仮)', kind:'statMult', stat:'def', mult:1.2, always:true,
           desc:'(仮設定・後日差し替え予定) 常時、防御力が20%上昇する。'}}
@@ -8431,6 +8442,10 @@
       // ニュイ・ソシエール: MPが満ちているほど攻撃力が上がる
       return mpAtkScaleMult(id);
     }
+    if(p.kind === 'accelStack') return 1 + (flags.accel || 0) * (p.perStack || 0); // 早瀬走
+    if(p.kind === 'spotlight') return 1 + (flags.spot || 0) * (p.perStack || 0); // 星川サラ
+    if(hasSkillBoostKind(p)) return 1 + (flags.skillBoost || 0); // フミ・えま・マオ: そのスキル1回の間だけ
+    if(p.kind === 'callingCard') return inCombat ? 1 + (p.atk || 0) : 1; // ルイス・キャミー: 予告状の標的
     return 1;
   }
   function combatAtk(id){
@@ -8483,6 +8498,11 @@
     state.party.forEach(id=>{
       const p = equippedPassive(id);
       if(p && p.kind==='lootBonus'){
+        dropMult *= (p.dropRateMult || 1);
+        goldMult *= (p.goldMult || 1);
+      }
+      // ルイス・キャミー: 戦闘の勝利時(持ち主が生存中)だけ、予告状の獲物としてドロップ・ゴールドが増える
+      if(p && p.kind==='callingCard' && inCombat && combatEnemy && combatEnemyHp <= 0 && liverState(id).hp > 0){
         dropMult *= (p.dropRateMult || 1);
         goldMult *= (p.goldMult || 1);
       }
@@ -8569,13 +8589,14 @@
       const ls = liverState(id);
       if(!ls || ls.hp <= 0 || isHidden(id)) return false;
       const p = equippedPassive(id);
-      return p && p.kind === 'coverAlly';
+      return p && COVER_KINDS.includes(p.kind);
     });
     if(coverId){
       const p = equippedPassive(coverId);
       if((targetLs.hp/targetLs.maxHp) <= (p.threshold||0)){
         pushLog(`${liverDef(coverId).name}のパッシブ「${p.name}」が発動！ ${liverDef(targetId).name}をかばった！`, 'system', true);
         notifyPositiveEffect(targetId, coverId, false);
+        noteCoverTriggered(coverId, targetId, p); // 健屋花那・ましろ爻
         return coverId;
       }
     }
@@ -8709,6 +8730,10 @@
     const own = equippedPassive(liverId);
     if(own && own.kind === 'demonHuman'){
       dmg = Math.max(1, Math.round(dmg * (1 + (DEMON_HUMAN_TABLE[demonCount(liverId)].taken || 0))));
+    }
+    if(own && own.kind === 'deduction'){
+      // シェリン・バーガンディ: 推理が進むほど被ダメージが軽減される
+      dmg = Math.max(1, Math.round(dmg * (1 - (passiveFlags(liverId).deduce || 0) * (own.perStack || 0))));
     }
     if(own && own.kind === 'coverAllyChance'){
       const ownFlags = passiveFlags(liverId);
@@ -8885,6 +8910,8 @@
   function afterNormalAttackPassives(liverId){
     const p = equippedPassive(liverId);
     if(p && p.kind === 'chainAttack'){ advanceChainAttack(liverId); return; } // 葉山舞鈴: 通常攻撃の連続
+    if(p && p.kind === 'divinePower'){ advanceDivinePower(liverId, p); return; } // フミ: 神通力が溜まる
+    if(p && p.kind === 'spinalTalk'){ triggerSpinalTalk(liverId, p); return; } // 山神カルタ: 脊髄トーク
     if(!p || p.kind !== 'cerberusPair') return;
     const ls = liverState(liverId);
     if(!ls || ls.hp <= 0) return;
@@ -9274,6 +9301,134 @@
     pushLog(`${liverDef(holderId).name}のパッシブ「${equippedPassive(holderId).name}」が発動！ 冒険家の勘で、もう一度探してみた！`, 'reward');
   }
 
+  /* ---------------------------------------------------------------
+   * 8バッチ目(liver_71〜80)の専用パッシブ。戦闘中の状態はcombatPassiveFlagsに持つ。
+   * --------------------------------------------------------------- */
+  const COVER_KINDS = ['coverAlly','coverHeal','horrorGuard'];
+  const SKILL_CYCLE_KINDS = ['magicCharge','geniusFlash'];
+  function hasSkillBoostKind(p){
+    return !!p && (p.kind === 'divinePower' || SKILL_CYCLE_KINDS.includes(p.kind));
+  }
+
+  /* 健屋花那・ましろ爻: かばう処理が成立した直後の追加効果。 */
+  function noteCoverTriggered(coverId, targetId, p){
+    const f = passiveFlags(coverId);
+    if(p.kind === 'coverHeal'){
+      f.coverFor = targetId;
+      f.coverTurn = (combatEnemy && combatEnemy.turnCount) || 0;
+    } else if(p.kind === 'horrorGuard' && (f.horrorStacks || 0) < (p.maxStacks || 3)){
+      f.horrorStacks = (f.horrorStacks || 0) + 1;
+      addBattleBuff(coverId, 0, p.def || 0);
+      queuePassiveLog(`${liverDef(coverId).name}のパッシブ「${p.name}」が発動！ 怖い話の気配に気圧されず、防御力が上がった！(防御力+${Math.round(f.horrorStacks * (p.def || 0) * 100)}%)`, 'system');
+    }
+  }
+  /* ましろ爻: 場にいる間、敵の攻撃力を下げる倍率。 */
+  function horrorAtkMult(){
+    if(!inCombat || !state || !state.party) return 1;
+    const id = state.party.find(hid=>{
+      const ls = liverState(hid);
+      return ls && ls.hp > 0 && hasPassiveKind(hid, 'horrorGuard');
+    });
+    return id ? 1 - (equippedPassive(id).enemyAtkDown || 0) : 1;
+  }
+
+  /* 被ダメージ時の後処理(健屋花那の栄養補給、早瀬走の加速減衰、シェリンの推理、星川サラの注目)。 */
+  function noteEighthBatchDamaged(liverId, p, dmg){
+    const f = passiveFlags(liverId);
+    if(p.kind === 'coverHeal'){
+      const targetId = f.coverFor;
+      const sameTurn = combatEnemy && f.coverTurn === (combatEnemy.turnCount || 0);
+      f.coverFor = null;
+      const tls = targetId ? liverState(targetId) : null;
+      if(!tls || tls.hp <= 0 || !sameTurn) return;
+      const before = tls.hp;
+      tls.hp = Math.min(tls.maxHp, tls.hp + Math.max(1, Math.round(dmg * (p.healRatio || 0))));
+      if(tls.hp > before){
+        queuePassiveLog(`${liverDef(liverId).name}のパッシブ「${p.name}」が発動！ すとまっくんの栄養補給で、${liverDef(targetId).name}のHPが${tls.hp - before}回復した！`, 'reward');
+        notifyPositiveEffect(targetId, liverId, false);
+      }
+    } else if(p.kind === 'accelStack'){
+      f.accel = Math.floor((f.accel || 0) / 2);
+    } else if(p.kind === 'deduction'){
+      const max = p.maxStacks || 4;
+      f.deduce = Math.min(max, (f.deduce || 0) + 1);
+      if(f.deduce >= max && !f.deduced){
+        f.deduced = true;
+        const alive = alivePartyIds();
+        alive.forEach(id=> addBattleBuff(id, p.partyAtk || 0, 0));
+        queuePassiveLog(`${liverDef(liverId).name}のパッシブ「${p.name}」が発動！ 「謎はすべて解けた！」 敵の弱点を看破し、パーティ全員の攻撃力が${Math.round((p.partyAtk || 0) * 100)}%上がった！`, 'reward');
+        alive.forEach(id=>{ if(id !== liverId) notifyPositiveEffect(id, liverId, false); });
+      }
+    } else if(p.kind === 'spotlight'){
+      f.spot = Math.min(p.maxStacks || 5, (f.spot || 0) + 1);
+    }
+  }
+  /* 早瀬走: 行動のたびに加速スタックが溜まる。 */
+  function advanceAccel(liverId, p){
+    const f = passiveFlags(liverId);
+    const before = f.accel || 0;
+    f.accel = Math.min(p.maxStacks || 5, before + 1);
+    if(before < f.accel && f.accel >= (p.maxStacks || 5)){
+      pushLog(`${liverDef(liverId).name}のパッシブ「${p.name}」が発動！ 加速が最高潮に達した！ 攻撃力+${Math.round(f.accel * (p.perStack || 0) * 100)}%！`, 'reward', true);
+    }
+  }
+  /* フミ: 通常攻撃(スキルを使わなかった行動)のたびに神通力が溜まる。 */
+  function advanceDivinePower(liverId, p){
+    const f = passiveFlags(liverId);
+    const before = f.divine || 0;
+    f.divine = Math.min(p.maxStacks || 3, before + 1);
+    if(before < f.divine && f.divine >= (p.maxStacks || 3)){
+      pushLog(`${liverDef(liverId).name}のパッシブ「${p.name}」が発動！ 神通力が満ちた！ 次のスキルが大きく強化される！`, 'system', true);
+    }
+  }
+  /* 山神カルタ: 通常攻撃のたびに、味方の攻撃力アップか自分の追加攻撃のどちらかが起きる。 */
+  function triggerSpinalTalk(liverId, p){
+    const ls = liverState(liverId);
+    if(!inCombat || !ls || ls.hp <= 0 || !combatEnemy || combatEnemyHp <= 0) return;
+    if(Math.random() < (p.chance || 0.5)){
+      const alive = alivePartyIds();
+      if(!alive.length) return;
+      const targetId = alive[Math.floor(Math.random() * alive.length)];
+      applyStatusEffect(statusEffectsMapFor(targetId), 'atkBuff', p.buffAtk || 0, p.buffTurns || 2, targetId === liverId);
+      pushLog(`${liverDef(liverId).name}のパッシブ「${p.name}」が発動！ 思考がだだ漏れになったその一言が刺さり、${liverDef(targetId).name}の攻撃力が上がった！`, 'system', true);
+      if(targetId !== liverId) notifyPositiveEffect(targetId, liverId, false);
+    } else {
+      pushLog(`${liverDef(liverId).name}のパッシブ「${p.name}」が発動！ しゃべりながら勢いで追加攻撃！`, 'system', true);
+      performNormalAttackCore(liverId, p.extraPower || 0.5);
+    }
+  }
+  /* えま★おうがすと・魔使マオ: ダメージを与えるスキルをcycle回使うたびに、次のスキルがMP消費なし&威力アップ。
+   * 戻り値: このスキルがMP消費なしか。 */
+  function prepareSkillCycle(liverId, skill){
+    const p = equippedPassive(liverId);
+    if(!inCombat || !p || !SKILL_CYCLE_KINDS.includes(p.kind) || !skillDealsDamage(skill)) return false;
+    const f = passiveFlags(liverId);
+    if((f.cycle || 0) >= (p.cycle || 3)){
+      f.cycle = 0;
+      f.skillBoost = p.power || 0;
+      pushLog(p.kind === 'magicCharge'
+        ? `${liverDef(liverId).name}のパッシブ「${p.name}」が発動！ 魔力が満ち溢れ、「${skill.name}」がMP消費なしで威力アップ！`
+        : `${liverDef(liverId).name}のパッシブ「${p.name}」が発動！ 天才的なひらめき！ 「${skill.name}」がMP消費なしで威力アップ！`, 'reward', true);
+      return true;
+    }
+    f.cycle = (f.cycle || 0) + 1;
+    return false;
+  }
+  /* フミ: 溜まった神通力を使い切り、そのスキルの威力とMP回復に変える。 */
+  function consumeDivinePower(liverId, skill){
+    const p = equippedPassive(liverId);
+    if(!inCombat || !p || p.kind !== 'divinePower' || !skillDealsDamage(skill)) return;
+    const f = passiveFlags(liverId);
+    const n = f.divine || 0;
+    if(n <= 0) return;
+    f.divine = 0;
+    f.skillBoost = n * (p.perStack || 0);
+    const ls = liverState(liverId);
+    const before = ls.mp;
+    ls.mp = Math.min(ls.maxMp, ls.mp + Math.max(1, Math.round(ls.maxMp * (p.mpPerStack || 0) * n)));
+    pushLog(`${liverDef(liverId).name}のパッシブ「${p.name}」が発動！ 神通力×${n}を解き放ち、スキルの威力が上がった！${ls.mp > before ? `(MP+${ls.mp - before})` : ''}`, 'system', true);
+  }
+
   /* 加賀美ハヤト「加賀美インダストリアル代表取締役」: 味方が受けるダメージの一部を肩代わりする。
    * 戻り値は対象本人から差し引くダメージ量。肩代わり分は、防御力を参照する通常攻撃の場合に限り、
    * ハヤト本人が直接攻撃された場合と同じ割合(防御力の差)で軽減してから受ける。 */
@@ -9309,6 +9464,7 @@
     noteAllyDamagedForFluster(); // エリー・コニファー: 敵の行動のあとに、まとめて慌てふためく
     const p = equippedPassive(liverId);
     if(!p) return;
+    noteEighthBatchDamaged(liverId, p, dmg); // 8バッチ目: 栄養補給・加速減衰・推理・注目
     if(p.kind === 'demonHuman'){
       shiftDemonHuman(liverId, -1);
     } else if(p.kind === 'aggroPoe'){
@@ -9366,6 +9522,8 @@
     if(!p) return;
     const flags = passiveFlags(liverId);
     if(p.kind === 'aggroPoe') flags.poeBoost = 0;
+    if(hasSkillBoostKind(p)) flags.skillBoost = 0;
+    if(p.kind === 'accelStack') advanceAccel(liverId, p);
     if(p.kind === 'dodgeCounter' && combatEnemyHp < enemyHpBefore) flags.dodgeBuff = false;
     if(p.kind === 'selfReturn' && combatEnemyHp < enemyHpBefore) flags.returnBoost = false;
     if(p.kind === 'demonHuman') shiftDemonHuman(liverId, 1);
@@ -9571,6 +9729,10 @@
         applyDiceLuck(id, p);
       } else if(p.kind === 'bossPartyBuff'){
         applyBossPartyBuff(id, p);
+      } else if(p.kind === 'callingCard'){
+        pushLog(`${liverDef(id).name}のパッシブ「${p.name}」が発動！ ${combatEnemy.name}に予告状を叩きつけた！ 標的への与ダメージが上がる！`, 'system', true);
+      } else if(p.kind === 'horrorGuard'){
+        pushLog(`${liverDef(id).name}のパッシブ「${p.name}」が発動！ 場がひんやりと冷え込み、${combatEnemy.name}の攻撃力が下がった！`, 'system', true);
       } else if(p.kind === 'morningGreeting'){
         // 本間ひまわり「おはござ」: パーティ全員のMPが回復し、数ターンの間、攻撃力が上がる
         const boosted = [];
@@ -11091,10 +11253,12 @@
       return;
     }
 
-    const mpCost = Math.max(0, Math.round(chosen.mpCost * passiveStatMult(liverId,'mpCost') * partyMpCostMult()));
+    const freeCast = prepareSkillCycle(liverId, chosen); // えま★おうがすと・魔使マオ: MP消費なしの回
+    const mpCost = freeCast ? 0 : Math.max(0, Math.round(chosen.mpCost * passiveStatMult(liverId,'mpCost') * partyMpCostMult()));
     ls.mp -= mpCost;
     if(skillDealsDamage(chosen)) registerAttackType(liverId, 'skill:' + chosen.key);
     consumePoeForSkill(liverId, chosen);
+    consumeDivinePower(liverId, chosen); // フミ: 神通力を使い切る
 
     if(chosen.effects){
       // 新方式: 複合効果スキル。効果を順に解決する(旧kind形式との判定は排他)。
@@ -15610,6 +15774,41 @@
     if(p.kind === 'flusterSupport'){
       const n = flags.flusterStacks || 0;
       return resourceChip('shield', `慌てふためき:味方全員の防御力+${Math.round(n * (p.def || 0) * 100)}%(最大+${Math.round((p.maxStacks || 5) * (p.def || 0) * 100)}%)`, {count:n, dim:n === 0});
+    }
+    if(p.kind === 'coverHeal'){
+      return resourceChip('can', `栄養補給:HP${Math.round((p.threshold || 0) * 100)}%以下の味方をかばい、受けたダメージの${Math.round((p.healRatio || 0) * 100)}%分その味方を回復する`, {dim:true});
+    }
+    if(p.kind === 'accelStack'){
+      const n = flags.accel || 0;
+      return resourceChip('rising', `加速×${n}:攻撃力+${Math.round(n * (p.perStack || 0) * 100)}%(最大+${Math.round((p.maxStacks || 5) * (p.perStack || 0) * 100)}%・被弾で半分に)`, {count:n, dim:n === 0, awaken:n >= (p.maxStacks || 5)});
+    }
+    if(p.kind === 'deduction'){
+      const n = flags.deduce || 0;
+      return resourceChip('book', `推理×${n}:被ダメージ-${Math.round(n * (p.perStack || 0) * 100)}%${flags.deduced ? '・弱点を看破済み(味方全員の攻撃力アップ)' : `(最大${p.maxStacks || 4}で弱点を看破)`}`, {count:n, dim:n === 0, awaken:!!flags.deduced});
+    }
+    if(p.kind === 'divinePower'){
+      const n = flags.divine || 0;
+      return resourceChip('moon', `神通力×${n}:次のスキルの威力+${Math.round(n * (p.perStack || 0) * 100)}%・MP回復(通常攻撃で溜まる)`, {count:n, dim:n === 0, awaken:n >= (p.maxStacks || 3)});
+    }
+    if(p.kind === 'spotlight'){
+      const n = flags.spot || 0;
+      return resourceChip('star', `注目×${n}:攻撃力+${Math.round(n * (p.perStack || 0) * 100)}%(最大+${Math.round((p.maxStacks || 5) * (p.perStack || 0) * 100)}%)`, {count:n, dim:n === 0, awaken:n >= (p.maxStacks || 5)});
+    }
+    if(p.kind === 'spinalTalk'){
+      return resourceChip('awaken', '脊髄トーク:通常攻撃のたび、味方の攻撃力アップか自分の追加攻撃が起きる', {dim:true});
+    }
+    if(p.kind === 'magicCharge' || p.kind === 'geniusFlash'){
+      const n = flags.cycle || 0, need = p.cycle || 3;
+      const ready = n >= need;
+      const label = p.kind === 'magicCharge' ? '魔力充填' : '天才のひらめき';
+      return resourceChip('star', ready ? `${label}完了:次のスキルはMP消費なしで威力+${Math.round((p.power || 0) * 100)}%` : `${label}${n}/${need}(スキルを使うたびに溜まる)`, {count:n, dim:n === 0, awaken:ready});
+    }
+    if(p.kind === 'callingCard'){
+      return resourceChip('card', `予告状:${combatEnemy ? combatEnemy.name : '敵'}への与ダメージ+${Math.round((p.atk || 0) * 100)}%(倒すとドロップ・ゴールドアップ)`, {awaken:true});
+    }
+    if(p.kind === 'horrorGuard'){
+      const n = flags.horrorStacks || 0;
+      return resourceChip('ghost', `怖い話:敵の攻撃力-${Math.round((p.enemyAtkDown || 0) * 100)}%・かばうたびに防御力アップ(現在+${Math.round(n * (p.def || 0) * 100)}%)`, {count:n, dim:n === 0});
     }
     return '';
   }
