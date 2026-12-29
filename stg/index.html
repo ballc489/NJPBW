@@ -461,6 +461,199 @@
   .create-liver-chip{width:16px;height:16px;border-radius:50%;}
   .create-liver-name{font-family:var(--font-mono);font-size:13px;}
   .create-liver-title{font-size:11px;color:var(--text-muted);}
+
+  /* =====================================================================
+   * UIリッチ化の上書きブロック(試作)。
+   * 元のスタイルはそのまま残し、ここで見た目だけを上書きしている。
+   * このブロックと町メニューのタイル化(menuTile)を外せば従来の見た目に戻る。
+   * ===================================================================== */
+  :root{
+    --win-radius:12px;
+    --win-shadow:0 6px 18px rgba(4,10,35,.45), 0 1px 0 rgba(255,255,255,.12) inset;
+    --gold-soft:rgba(255,216,99,.35);
+  }
+  body{
+    background:
+      radial-gradient(120% 60% at 50% 0%, rgba(255,255,255,.35), rgba(255,255,255,0) 60%),
+      linear-gradient(180deg, var(--field-sky) 0%, var(--field-sky) 18%, var(--field-ground) 42%, var(--field-ground-dark) 100%);
+    background-attachment:fixed;
+  }
+
+  /* --- ヘッダー --- */
+  h1{
+    font-size:clamp(26px,4.4vw,36px);
+    background:linear-gradient(180deg,#fff 30%,#ffe9a3 100%);
+    -webkit-background-clip:text;background-clip:text;color:transparent;
+    text-shadow:none;
+    filter:drop-shadow(0 2px 0 #2c5c2c) drop-shadow(0 0 8px rgba(0,0,0,.3));
+  }
+  h1 span{color:transparent;background:linear-gradient(180deg,#fff2b8,var(--gold));-webkit-background-clip:text;background-clip:text;}
+  .subtitle{letter-spacing:.22em;}
+  .depth-badge{
+    border-radius:var(--win-radius);box-shadow:var(--win-shadow);
+    padding:9px 14px;gap:6px;
+  }
+  .badge-location{color:var(--gold);font-weight:600;letter-spacing:.06em;}
+  .badge-resources{gap:14px;flex-wrap:wrap;}
+  .badge-resource{
+    display:inline-flex;align-items:center;gap:3px;
+    background:rgba(0,0,0,.25);border-radius:999px;padding:2px 10px;
+  }
+  .badge-resource .ui-icon{margin-right:3px;}
+
+  /* --- ウィンドウ(メイン/パーティ/所持品/ログ) --- */
+  .scene,.panel,.help-popup{
+    border-radius:var(--win-radius);
+    border:1.5px solid rgba(243,236,210,.85);
+    background:
+      linear-gradient(180deg,rgba(255,255,255,.07),rgba(255,255,255,0) 90px),
+      linear-gradient(180deg,var(--win-bg-1),var(--win-bg-2));
+    box-shadow:var(--win-shadow), inset 0 0 0 1px var(--win-border-inner), inset 0 0 0 3px rgba(243,236,210,.08);
+  }
+  .scene{padding:24px 26px;}
+  .panel h2,.scene-heading{
+    display:flex;align-items:center;gap:8px;
+    font-size:12px;letter-spacing:.14em;
+    border-bottom:none;padding-bottom:10px;
+    background:linear-gradient(90deg,var(--gold-soft),rgba(255,255,255,0)) bottom/100% 1px no-repeat;
+  }
+  .panel h2::before,.scene-heading > span::before{
+    content:"";display:inline-block;width:7px;height:7px;margin-right:8px;
+    background:var(--gold);transform:rotate(45deg);vertical-align:1px;
+    box-shadow:0 0 6px var(--gold);
+  }
+  .scene-heading{justify-content:space-between;font-size:14px;color:#fff;margin-bottom:16px;}
+  .scene-heading > span{color:var(--gold);font-weight:700;letter-spacing:.1em;}
+
+  /* --- ボタン(タップしやすい高さ・ホバーで浮く) --- */
+  button{
+    border-radius:9px;min-height:40px;
+    background:linear-gradient(180deg,#2a3f8f,#14214f);
+    border:1.5px solid rgba(243,236,210,.7);
+    box-shadow:0 2px 0 rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.18);
+    transition:transform .1s, border-color .1s, background .1s, box-shadow .1s;
+  }
+  button:hover:not(:disabled){
+    padding-left:18px;transform:translateY(-1px);
+    background:linear-gradient(180deg,#34509f,#1a2a66);
+    box-shadow:0 4px 8px rgba(0,0,0,.4), inset 0 1px 0 rgba(255,255,255,.25);
+  }
+  button:active:not(:disabled){transform:translateY(1px);box-shadow:0 0 0 rgba(0,0,0,0), inset 0 1px 3px rgba(0,0,0,.4);}
+  button.primary{background:linear-gradient(180deg,#3b5ac0,#1d3280);}
+  button.danger{border-color:#ff9c7d;background:linear-gradient(180deg,#5a2f4a,#2b1738);}
+  button.danger:hover:not(:disabled){background:linear-gradient(180deg,#74385a,#3a1d49);}
+  .inv-item button,.equip-row button,.tab-strip button,.help-btn{min-height:0;}
+  .inv-item button,.equip-row button{box-shadow:none;}
+  .tab-strip button{box-shadow:none;transform:none !important;}
+  .help-btn{box-shadow:none;transform:none !important;}
+  .actions{gap:10px;}
+
+  /* --- 町メニュー: セクション+アイコンタイル --- */
+  .menu-section{margin-top:20px;}
+  .menu-section:first-of-type{margin-top:6px;}
+  .menu-section-title{
+    display:flex;align-items:center;gap:10px;margin:0 0 10px;
+    font-family:var(--font-mono);font-size:11px;letter-spacing:.16em;color:var(--text-muted);
+  }
+  .menu-section-title::after{content:"";flex:1;height:1px;background:linear-gradient(90deg,rgba(243,236,210,.35),rgba(243,236,210,0));}
+  .menu-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:10px;}
+  .menu-tile{
+    position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;
+    min-height:84px;padding:12px 8px;text-align:center;line-height:1.3;
+    border-radius:12px;font-size:13px;font-weight:600;
+  }
+  .menu-tile:hover:not(:disabled){padding-left:8px;}
+  .menu-icon{width:28px;height:28px;color:var(--gold);flex:0 0 auto;filter:drop-shadow(0 0 4px rgba(255,216,99,.35));}
+  .menu-tile.danger .menu-icon{color:#ffb59c;filter:drop-shadow(0 0 4px rgba(255,138,106,.4));}
+  .menu-tile .notify-badge{position:absolute;top:6px;right:6px;margin:0;}
+
+  /* ダンジョン一覧・各種リスト行をカード風に */
+  .inv-item{
+    border-radius:8px;padding:9px 11px;
+    background:linear-gradient(180deg,rgba(255,255,255,.09),rgba(255,255,255,.04));
+    border:1px solid rgba(255,255,255,.08);border-left-width:4px;
+  }
+  .menu-section > div > button[data-toggle-group]{width:100%;}
+  [data-toggle-group]{min-height:46px;font-weight:600;}
+
+  /* --- HP/MP/EXPバーの質感 --- */
+  .bar-track,.mini-bar-track{
+    border-radius:999px;overflow:hidden;
+    border:1px solid rgba(0,0,0,.55);background:#070d26;
+    box-shadow:inset 0 1px 2px rgba(0,0,0,.6);
+  }
+  .bar-track{height:12px;}
+  .mini-bar-track{height:7px;}
+  .bar-fill,.mini-bar-fill{
+    border-radius:999px;
+    background-image:linear-gradient(180deg,rgba(255,255,255,.35),rgba(255,255,255,0) 55%);
+    background-blend-mode:overlay;
+  }
+  .bar-fill.hp,.mini-bar-fill.hp{background:linear-gradient(180deg,rgba(255,255,255,.3),rgba(255,255,255,0) 55%),linear-gradient(90deg,#c62f2f,var(--hp-red));}
+  .bar-fill.mp,.mini-bar-fill.mp{background:linear-gradient(180deg,rgba(255,255,255,.3),rgba(255,255,255,0) 55%),linear-gradient(90deg,#2a5ec9,#5a9bf0);}
+  .bar-fill.exp{background:linear-gradient(180deg,rgba(255,255,255,.3),rgba(255,255,255,0) 55%),linear-gradient(90deg,#c99a1e,var(--gold));}
+  .badge-progress-track{border-radius:999px;overflow:hidden;}
+
+  /* --- パーティ行: カード+丸いカラーチップ --- */
+  .party-compact-row{
+    padding:9px 10px;margin-bottom:8px;border-bottom:none;border-radius:10px;
+    background:linear-gradient(180deg,rgba(255,255,255,.08),rgba(255,255,255,.03));
+    border:1px solid rgba(255,255,255,.08);
+  }
+  .party-compact-row:last-of-type{margin-bottom:0;}
+  .party-compact-chip{width:12px;height:12px;border-radius:50%;box-shadow:0 0 0 2px rgba(255,255,255,.25),0 0 8px currentColor;}
+  .party-compact-name{font-weight:600;width:92px;}
+  .party-compact-hp{font-weight:600;color:var(--text-primary);}
+  .icon-chip{border-radius:5px;}
+
+  /* --- ステータスタイル・装備行・入力欄 --- */
+  .stat-tile{border-radius:8px;background:linear-gradient(180deg,rgba(255,255,255,.08),rgba(255,255,255,.03));}
+  .name-input,.create-box input,.market-qty-input,.chat-report-reason-select,.chat-report-reason-text,select,input[type=text],input[type=number],textarea{
+    border-radius:8px;
+  }
+  select{min-height:36px;}
+  .create-liver-card{border-radius:12px;box-shadow:var(--win-shadow);}
+  .tab-strip{border-bottom-color:rgba(243,236,210,.2);}
+  .tag-chip{border-radius:999px;padding:1px 9px;}
+  .help-popup-backdrop{backdrop-filter:blur(2px);}
+  .scene-text .log-entry{padding:2px 0;}
+
+  /* --- スクロールバー --- */
+  .scrollbox::-webkit-scrollbar-thumb{border-radius:6px;background:rgba(243,236,210,.55);}
+
+  /* --- スマホ(狭い画面): 余白を詰め、押しやすく、横スクロールを出さない --- */
+  @media (max-width:900px){
+    body{padding:14px 12px 40px;}
+    header{align-items:flex-start;margin-bottom:14px;}
+    .depth-badge-slot{width:100%;}
+    .depth-badge{width:100%;}
+    .badge-resources{justify-content:space-between;}
+    .scene{padding:18px 16px;}
+    .panel{padding:14px;}
+    .layout{gap:14px;}
+    .menu-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;}
+    .menu-tile{min-height:78px;font-size:12px;padding:10px 4px;}
+    .menu-icon{width:26px;height:26px;}
+    .actions button{min-height:46px;}
+    .tab-strip{overflow-x:auto;flex-wrap:nowrap;scrollbar-width:none;}
+    .tab-strip button{white-space:nowrap;flex:0 0 auto;min-height:42px;}
+    .party-compact-name{width:76px;}
+    .inv-item{flex-wrap:wrap;gap:6px;}
+    .inv-item button{min-height:36px;padding:6px 12px;font-size:12px;}
+    html,body{overflow-x:hidden;}
+  }
+  .depth-badge button{min-height:0;padding:2px 6px;border-radius:6px;box-shadow:none;transform:none !important;}
+  @media (max-width:900px){
+    .badge-resources{gap:6px;flex-wrap:nowrap;}
+    .badge-resource{font-size:12px;padding:2px 7px;gap:2px;}
+    .menu-tile-label{font-size:11.5px;letter-spacing:-.02em;word-break:keep-all;overflow-wrap:anywhere;}
+  }
+  /* --- 広い画面: 町メニューのタイルをやや大きくして間延びを防ぐ --- */
+  @media (min-width:1280px){
+    .menu-grid{grid-template-columns:repeat(auto-fill,minmax(132px,1fr));}
+    .menu-tile{min-height:92px;font-size:14px;}
+    .menu-icon{width:32px;height:32px;}
+  }
 </style>
 </head>
 <body>
@@ -6085,6 +6278,35 @@
     lock:    '<rect x="5" y="11" width="14" height="10" rx="1.5"/><path fill="none" stroke="currentColor" stroke-width="2" d="M8 11 V7 a4 4 0 0 1 8 0 v4"/>',
     help:    '<circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="1.8"/><text x="12" y="16.5" text-anchor="middle" font-size="13" font-weight="700" fill="currentColor" font-family="var(--font-mono)">?</text>'
   };
+
+  /* 町メニュー用のタイルアイコン(自作インラインSVG。線画・公式素材なし) */
+  const MENU_ICONS = {
+    announce: '<path d="M6 17V11a6 6 0 0 1 12 0v6l1.5 2h-15z"/><path d="M10 21a2 2 0 0 0 4 0"/>',
+    roster:   '<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.6 2.7-6 6-6s6 2.4 6 6"/><circle cx="17" cy="9" r="2.4"/><path d="M16.5 14.2c2.6.2 4.5 2.2 4.5 5.3"/>',
+    party:    '<path d="M12 3l7 3v5c0 5-3 8.5-7 10-4-1.5-7-5-7-10V6z"/><path d="M12 8v8M8.5 12h7"/>',
+    inn:      '<path d="M3 19v-9M3 14h18v5M21 14v-2a3 3 0 0 0-3-3h-6v5"/><circle cx="7.5" cy="11" r="1.8"/>',
+    shop:     '<path d="M5 8h14l-1 12H6z"/><path d="M9 8V6.5a3 3 0 0 1 6 0V8"/>',
+    market:   '<path d="M3 9l2-5h14l2 5"/><path d="M4 9v11h16V9"/><path d="M3 9c0 2 3 2 3 0 0 2 3 2 3 0 0 2 3 2 3 0 0 2 3 2 3 0 0 2 3 2 3 0"/>',
+    summon:   '<path d="M12 3l1.9 5.6L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.4z"/><path d="M18.5 16.5l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/>',
+    exchange: '<path d="M4 8h14M14 4l4 4-4 4"/><path d="M20 16H6M10 12l-4 4 4 4"/>',
+    enhance:  '<path d="M12 3v14M5 10l7-7 7 7"/><path d="M5 21h14"/>',
+    alchemy:  '<path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 1.8 3h10.4a2 2 0 0 0 1.8-3l-5-9V3"/><path d="M7.5 15h9"/>',
+    home:     '<path d="M3 11l9-8 9 8"/><path d="M5.5 9.5V20h13V9.5"/><path d="M10 20v-6h4v6"/>',
+    rankings: '<path d="M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M7 6H4v1.5A3.5 3.5 0 0 0 7.5 11M17 6h3v1.5a3.5 3.5 0 0 1-3.5 3.5"/><path d="M12 14v4M8 21h8"/>',
+    profile:  '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2.2"/><path d="M5.8 16c.6-1.6 1.9-2.4 3.2-2.4s2.6.8 3.2 2.4M15 10h3.5M15 13h3.5"/>',
+    colosseum:'<path d="M4 20L20 4M4 4l16 16"/><path d="M3 5l2-2 3 3M21 5l-2-2-3 3"/>',
+    rift:     '<circle cx="12" cy="12" r="9"/><path d="M12 12m-5 0a5 5 0 1 0 10 0 5 5 0 1 0-10 0"/><circle cx="12" cy="12" r="1.2"/>',
+    towers:   '<path d="M8 21V9l4-6 4 6v12"/><path d="M5 21h14M12 12v3M10.5 17.5h3"/>',
+    material: '<path d="M6 4h12l3 5-9 12L3 9z"/><path d="M3 9h18M9 4l-1 5 4 12 4-12-1-5"/>',
+    liverQuest:'<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.4A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>'
+  };
+  function menuIcon(key){
+    const svg = MENU_ICONS[key] || '';
+    return `<svg class="menu-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${svg}</svg>`;
+  }
+  function menuTile(id, icon, label, cls, badge){
+    return `<button class="menu-tile${cls?' '+cls:''}" id="${id}">${menuIcon(icon)}<span class="menu-tile-label">${label}</span>${badge>0?`<span class="notify-badge">${badge}</span>`:''}</button>`;
+  }
   function uiIcon(key){
     const svg = UI_ICONS[key];
     if(!svg) return '';
@@ -12950,29 +13172,47 @@
       <div class="scene-text">
         ${sceneHeadingHtml('灯火の町', helpButtonHtml('town'))}
       </div>
-      <div class="actions">
-        <button class="primary" id="gotoAnnouncementsBtn">お知らせ${announcementUnreadCount > 0 ? `<span class="notify-badge">${announcementUnreadCount}</span>` : ''}</button>
-        <button class="primary" id="gotoRosterBtn">ライバー</button>
-        <button class="primary" id="gotoPartyBtn">編成</button>
-        <button class="primary" id="gotoInnBtn">宿屋</button>
-        <button class="primary" id="gotoShopBtn">商店</button>
-        <button class="primary" id="gotoMarketBtn">マーケット${marketUnseenCount > 0 ? `<span class="notify-badge">${marketUnseenCount}</span>` : ''}</button>
-        <button class="primary" id="gotoSummonBtn">召喚</button>
-        <button class="primary" id="gotoExchangeBtn">交換所</button>
-        <button class="primary" id="gotoEnhanceBtn">合成</button>
-        <button class="primary" id="gotoAlchemyBtn">錬金</button>
-        <button class="primary" id="gotoHomeBtn">家へ帰る</button>
-        <button class="primary" id="gotoRankingsBtn">ランキング</button>
-        <button class="primary" id="gotoProfileBtn">マイページ</button>
-        <button class="danger" id="gotoColosseumBtn">コロシアムタワー</button>
-        <button class="danger" id="gotoRiftBtn">次元断層ポモ・ドーロ</button>
-        <button class="danger" id="gotoTowersBtn">七彩の塔</button>
-        <button class="danger" id="gotoMaterialDungeonsBtn">素材ダンジョン</button>
-        <button class="danger" id="gotoLiverQuestsBtn">ライバーダンジョン</button>
-      </div>
-      <div class="section-block">
-        <p class="section-label">ダンジョン</p>
+      <div class="menu-section">
+        <p class="menu-section-title">ダンジョン</p>
         ${renderDungeonGroups()}
+      </div>
+      <div class="menu-section">
+        <p class="menu-section-title">特別な挑戦</p>
+        <div class="menu-grid">
+          ${menuTile('gotoColosseumBtn','colosseum','コロシアムタワー','danger')}
+          ${menuTile('gotoRiftBtn','rift','次元断層ポモ・ドーロ','danger')}
+          ${menuTile('gotoTowersBtn','towers','七彩の塔','danger')}
+          ${menuTile('gotoMaterialDungeonsBtn','material','素材ダンジョン','danger')}
+          ${menuTile('gotoLiverQuestsBtn','liverQuest','ライバーダンジョン','danger')}
+        </div>
+      </div>
+      <div class="menu-section">
+        <p class="menu-section-title">ライバー</p>
+        <div class="menu-grid">
+          ${menuTile('gotoRosterBtn','roster','ライバー')}
+          ${menuTile('gotoPartyBtn','party','編成')}
+          ${menuTile('gotoSummonBtn','summon','召喚')}
+          ${menuTile('gotoInnBtn','inn','宿屋')}
+        </div>
+      </div>
+      <div class="menu-section">
+        <p class="menu-section-title">町の施設</p>
+        <div class="menu-grid">
+          ${menuTile('gotoShopBtn','shop','商店')}
+          ${menuTile('gotoMarketBtn','market','マーケット','',marketUnseenCount)}
+          ${menuTile('gotoExchangeBtn','exchange','交換所')}
+          ${menuTile('gotoEnhanceBtn','enhance','合成')}
+          ${menuTile('gotoAlchemyBtn','alchemy','錬金')}
+        </div>
+      </div>
+      <div class="menu-section">
+        <p class="menu-section-title">その他</p>
+        <div class="menu-grid">
+          ${menuTile('gotoAnnouncementsBtn','announce','お知らせ','',announcementUnreadCount)}
+          ${menuTile('gotoRankingsBtn','rankings','ランキング')}
+          ${menuTile('gotoProfileBtn','profile','マイページ')}
+          ${menuTile('gotoHomeBtn','home','家へ帰る')}
+        </div>
       </div>
     `;
   }
