@@ -654,6 +654,83 @@
     .menu-tile{min-height:92px;font-size:14px;}
     .menu-icon{width:32px;height:32px;}
   }
+
+  /* =====================================================================
+   * 戦闘画面の一新(試作): 味方カード → 敵 → ログ(固定高) → ボタン
+   * 並びはスマホ/PCで共通。このブロックとrenderCombatViewを外せば従来表示。
+   * ===================================================================== */
+  .cbt{display:flex;flex-direction:column;gap:10px;height:100%;min-height:0;}
+  .cbt-head{flex:0 0 auto;}
+  .cbt-head .scene-heading{margin-bottom:0;}
+  .cbt-party{flex:0 0 auto;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;}
+  .cbt-card{
+    padding:8px 9px;min-width:0;
+    background:linear-gradient(180deg,rgba(255,255,255,.09),rgba(255,255,255,.03));
+    border:1px solid rgba(255,255,255,.12);border-top:3px solid var(--liver-color,var(--gold));
+  }
+  .cbt-card.ko{filter:grayscale(1);opacity:.5;}
+  .cbt-card.low{box-shadow:inset 0 0 0 1px rgba(239,90,90,.7);}
+  .cbt-card-name{display:flex;align-items:center;gap:6px;font-size:13px;margin-bottom:5px;min-width:0;}
+  .cbt-card-name b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;}
+  .cbt-lv{font-family:var(--font-mono);font-size:10px;color:var(--text-muted);flex:0 0 auto;}
+  .cbt-gauge{display:flex;align-items:center;gap:5px;margin-top:3px;}
+  .cbt-gauge-label{font-family:var(--font-mono);font-size:9px;color:var(--text-muted);width:16px;flex:0 0 auto;}
+  .cbt-track{flex:1 1 auto;display:block;height:9px;background:#070d26;border:1px solid rgba(0,0,0,.6);box-shadow:inset 0 1px 2px rgba(0,0,0,.6);overflow:hidden;}
+  .cbt-track.mp{height:6px;}
+  .cbt-track.enemy{height:14px;}
+  .cbt-fill{display:block;height:100%;transition:width .3s ease;background-image:linear-gradient(180deg,rgba(255,255,255,.28),rgba(255,255,255,0) 55%);}
+  .cbt-num{font-family:var(--font-mono);font-size:11px;font-weight:700;white-space:nowrap;flex:0 0 auto;min-width:44px;text-align:right;}
+  .cbt-effects{min-height:32px;}
+  .cbt-effects .icon-row{margin-top:4px;gap:5px;}
+  .cbt-enemy{
+    flex:0 0 auto;padding:10px 12px;
+    background:linear-gradient(180deg,rgba(120,30,40,.35),rgba(60,10,30,.35));
+    border:1px solid rgba(255,138,106,.45);
+  }
+  .cbt-enemy-top{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-bottom:5px;font-size:15px;}
+  .cbt-enemy-top .cbt-num{font-size:14px;}
+  .cbt-enemy-sub{display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-height:26px;margin-top:6px;}
+  .cbt-enemy-sub .icon-row{margin-top:0;}
+  .cbt-weak{font-family:var(--font-mono);font-size:11px;color:var(--gold);border:1px solid var(--gold);padding:1px 7px;}
+  .cbt-log{
+    flex:1 1 auto;min-height:150px;overflow-y:auto;overscroll-behavior:contain;
+    padding:10px 12px;background:rgba(5,10,35,.6);border:1px solid rgba(243,236,210,.25);
+    box-shadow:inset 0 2px 6px rgba(0,0,0,.5);font-size:14px;line-height:1.6;
+  }
+  .cbt-line{margin:0 0 3px;padding-left:8px;border-left:3px solid transparent;}
+  .cbt-line.ally{color:#cfe3ff;border-left-color:#5a9bf0;}
+  .cbt-line.enemy{color:#ffc9b3;border-left-color:#ff8a6a;}
+  .cbt-line.heal{color:#b8f5cb;border-left-color:#5eea87;}
+  .cbt-line.reward{color:var(--gold);border-left-color:var(--gold);}
+  .cbt-line.dialogue{color:#c9b8ff;font-style:italic;border-left-color:#8f7be0;}
+  .cbt-line.sys{color:var(--text-muted);border-left-color:rgba(255,255,255,.2);font-size:13px;}
+  .cbt-line b.dmg{font-family:var(--font-mono);font-size:1.1em;color:#fff;}
+  .cbt-sep{height:0;margin:7px 0;border-top:1px dashed rgba(243,236,210,.28);}
+  .cbt-actions{flex:0 0 auto;display:flex;gap:10px;}
+  .cbt-actions button{flex:1 1 0;min-height:52px;font-size:16px;font-weight:700;}
+  /* PC: 戦闘中は中央の「パーティ」レーンを隠し(味方カードが代わる)、メインを広く */
+  @media (min-width:901px){
+    body.in-combat .layout{grid-template-columns:minmax(0,1fr) 300px;}
+    body.in-combat .layout > div:nth-child(2){display:none;}
+    body.in-combat.playing .layout > div > .scene{display:flex;flex-direction:column;overflow:hidden;}
+    body.in-combat .cbt-log{font-size:15px;}
+    /* 下部の冒険の記録が行数で伸び縮みして戦闘画面が動かないよう、高さを固定 */
+    body.in-combat .history-log{min-height:var(--history-log-height,170px);}
+  }
+  /* スマホ: 画面高いっぱいに縦構成を収め、ボタンとログ枠の位置を固定。ログ枠が余りを使う */
+  @media (max-width:900px){
+    body.in-combat header,
+    body.in-combat .layout > div:nth-child(2),
+    body.in-combat .layout > div:nth-child(3),
+    body.in-combat .history-panel{display:none;}
+    body.in-combat{padding:8px;}
+    body.in-combat .scene{padding:10px;min-height:0;}
+    body.in-combat .cbt{height:calc(100dvh - 36px);}
+    .cbt-party{grid-template-columns:repeat(2,minmax(0,1fr));}
+    .cbt-card-name{font-size:12px;}
+    .cbt-num{font-size:10px;min-width:40px;}
+    .cbt-log{min-height:0;font-size:13.5px;}
+  }
 </style>
 </head>
 <body>
@@ -12881,6 +12958,76 @@
     return `<div class="log-desktop-only">${desktopHtml}</div><div class="log-mobile-only">${mobileHtml}</div>`;
   }
 
+
+  /* ---------------- 戦闘画面(味方カード→敵→ログ(固定高)→ボタン) ----------------
+   * 表示とレイアウトのみ。ロジックは触らず、既存の状態を読むだけ。 */
+  function cbtHpColor(pct){
+    return pct > 50 ? 'linear-gradient(90deg,#2a9d58,#5eea87)'
+         : pct > 25 ? 'linear-gradient(90deg,#c98f1e,#ffd05a)'
+         :            'linear-gradient(90deg,#c62f2f,var(--hp-red))';
+  }
+  function renderCombatPartyCards(){
+    return state.party.map(id=>{
+      const ls = liverState(id);
+      const def = liverDef(id);
+      const ghost = isGhost(id);
+      const ko = ls.hp <= 0 && !ghost;
+      const hpPct = ls.maxHp>0 ? Math.max(0,Math.round(ls.hp/ls.maxHp*100)) : 0;
+      const mpPct = ls.maxMp>0 ? Math.max(0,Math.round(ls.mp/ls.maxMp*100)) : 0;
+      return `
+        <div class="cbt-card${ko?' ko':''}${hpPct<=25&&!ko?' low':''}" style="--liver-color:${def.color};">
+          <div class="cbt-card-name"><span class="party-compact-chip" style="background:${def.color};"></span><b>${esc(def.name)}</b><span class="cbt-lv">Lv.${jobProgressFor(id).level}</span></div>
+          <div class="cbt-gauge"><span class="cbt-gauge-label">HP</span><span class="cbt-track"><span class="cbt-fill" style="width:${hpPct}%;background:${cbtHpColor(hpPct)};"></span></span><span class="cbt-num">${ghost?'霊体':(ko?'不能':ls.hp+'/'+ls.maxHp)}</span></div>
+          <div class="cbt-gauge"><span class="cbt-gauge-label">MP</span><span class="cbt-track mp"><span class="cbt-fill" style="width:${mpPct}%;background:linear-gradient(90deg,#2a5ec9,#5a9bf0);"></span></span><span class="cbt-num">${ls.mp}/${ls.maxMp}</span></div>
+          <div class="cbt-effects">${renderStatusEffectChips(playerStatusEffects[id], renderPassiveResourceChips(id))}</div>
+        </div>`;
+    }).join('');
+  }
+  function cbtLogHtml(){
+    const history = state.history || [];
+    let start = -1;
+    for(let i=history.length-1;i>=0;i--){
+      if(/^Lv\.\d+ .*(が現れた。|が行く手を阻んだ！)$/.test(history[i].text)){ start = i; break; }
+    }
+    const entries = start >= 0 ? history.slice(start) : history.slice(-40);
+    let prevBatch = null, out = '';
+    entries.forEach((l, idx)=>{
+      if(idx > 0 && l.batch !== prevBatch) out += '<div class="cbt-sep"></div>';
+      prevBatch = l.batch;
+      let kind = 'sys';
+      if(l.cls === 'danger') kind = 'enemy';
+      else if(l.cls === 'reward') kind = 'reward';
+      else if(l.cls === 'combat') kind = 'ally';
+      else if(l.cls === 'dialogue') kind = 'dialogue';
+      if(/回復/.test(l.text) && l.cls !== 'danger') kind = 'heal';
+      const html = esc(l.text)
+        .replace(/(\d+)(\s*の(?:大)?ダメージ)/g, '<b class="dmg">$1</b>$2')
+        .replace(/(=\s*)(\d+)/g, '$1<b class="dmg">$2</b>');
+      out += `<p class="cbt-line ${kind}">${html}</p>`;
+    });
+    return out || '<p class="cbt-line sys">……</p>';
+  }
+  function renderCombatView(o){
+    const hpNow = Math.max(0, combatEnemyHp);
+    const hpPct = Math.max(0, Math.round(hpNow/combatEnemy._maxHp*100));
+    const weak = o.weakness === false ? '' : (combatEnemy.weakness ? (ELEMENT_LABELS[combatEnemy.weakness]||'?') : '不明');
+    const actionsHtml = combatPhase === 'choice'
+      ? `<button class="primary" id="fightBtn">戦う</button><button class="danger" id="fleeBtn">逃げる</button>`
+      : `<button disabled>戦闘中…</button>`;
+    return `
+      <div class="cbt">
+        <div class="cbt-head">${o.headingHtml}</div>
+        <div class="cbt-party">${renderCombatPartyCards()}</div>
+        <div class="cbt-enemy">
+          <div class="cbt-enemy-top"><span class="cbt-enemy-name"><span class="cbt-lv">Lv.${combatEnemy.level}</span> <b>${o.enemyNameHtml}</b></span><span class="cbt-num"><b>${hpNow}</b>/${combatEnemy._maxHp}</span></div>
+          <span class="cbt-track enemy"><span class="cbt-fill" style="width:${hpPct}%;background:${o.barGrad};"></span></span>
+          <div class="cbt-enemy-sub">${weak ? `<span class="cbt-weak">弱点 ${esc(weak)}</span>` : ''}${renderStatusEffectChips(combatEnemy.statusEffects)}</div>
+        </div>
+        <div class="cbt-log" id="cbtLog">${cbtLogHtml()}</div>
+        <div class="cbt-actions">${actionsHtml}</div>
+      </div>`;
+  }
+
   function locationLabel(){
     if(state.screen==='dungeon' && state.activeDungeonId){
       const def = currentDungeonDef();
@@ -13123,26 +13270,7 @@
     const dungeonDef = currentDungeonDef();
     const ds = currentDungeonState();
     if(inCombat){
-      const hpPct = Math.max(0,Math.round(combatEnemyHp/combatEnemy._maxHp*100));
-      const weaknessLabel = combatEnemy.weakness ? (ELEMENT_LABELS[combatEnemy.weakness]||'?') : '不明';
-      const actionsHtml = combatPhase === 'choice'
-        ? `
-          <div class="actions">
-            <button class="primary" id="fightBtn">戦う</button>
-            <button class="danger" id="fleeBtn">逃げる</button>
-          </div>`
-        : `<div class="actions"><button disabled>戦闘中…</button></div>`;
-      return `
-        <div class="scene-text">
-          ${sceneHeadingHtml(dungeonDef.name, renderSceneProgressBadge())}
-          ${actionsHtml}
-          <p class="log-entry" style="font-family:var(--font-mono);font-size:13px;color:var(--text-muted);margin-top:16px;">
-            Lv.${combatEnemy.level} ${esc(combatEnemy.name)} — HP ${Math.max(0,combatEnemyHp)}/${combatEnemy._maxHp} ・ 弱点属性: ${esc(weaknessLabel)}
-          </p>
-          <div class="bar-track" style="margin-bottom:6px;"><div class="bar-fill" style="width:${hpPct}%;background:linear-gradient(90deg,#c62f2f,var(--hp-red));height:100%;"></div></div>
-          <div style="margin-bottom:14px;">${renderStatusEffectChips(combatEnemy.statusEffects)}</div>
-          ${renderLog()}
-        </div>`;
+      return renderCombatView({ headingHtml: sceneHeadingHtml(dungeonDef.name, renderSceneProgressBadge()), enemyNameHtml: esc(combatEnemy.name), barGrad: 'linear-gradient(90deg,#c62f2f,var(--hp-red))' });
     }
 
     const bossReady = ds.progress >= 100;
@@ -13277,26 +13405,7 @@
     const def = currentTowerDef();
     const floor = state.towerRun.floor;
     if(inCombat){
-      const hpPct = Math.max(0,Math.round(combatEnemyHp/combatEnemy._maxHp*100));
-      const weaknessLabel = combatEnemy.weakness ? (ELEMENT_LABELS[combatEnemy.weakness]||'?') : '不明';
-      const actionsHtml = combatPhase === 'choice'
-        ? `
-          <div class="actions">
-            <button class="primary" id="fightBtn">戦う</button>
-            <button class="danger" id="fleeBtn">逃げる</button>
-          </div>`
-        : `<div class="actions"><button disabled>戦闘中…</button></div>`;
-      return `
-        <div class="scene-text">
-          ${sceneHeadingHtml(def.name, `<span style="float:right;color:var(--gold);font-family:var(--font-mono);font-size:12px;">${floor}F</span>`)}
-          ${actionsHtml}
-          <p class="log-entry" style="font-family:var(--font-mono);font-size:13px;color:var(--text-muted);margin-top:16px;">
-            Lv.${combatEnemy.level} ${esc(combatEnemy.name)} — HP ${Math.max(0,combatEnemyHp)}/${combatEnemy._maxHp} ・ 弱点属性: ${esc(weaknessLabel)}
-          </p>
-          <div class="bar-track" style="margin-bottom:6px;"><div class="bar-fill" style="width:${hpPct}%;background:linear-gradient(90deg,#c62f2f,var(--hp-red));height:100%;"></div></div>
-          <div style="margin-bottom:14px;">${renderStatusEffectChips(combatEnemy.statusEffects)}</div>
-          ${renderLog()}
-        </div>`;
+      return renderCombatView({ headingHtml: sceneHeadingHtml(def.name, `<span style="float:right;color:var(--gold);font-family:var(--font-mono);font-size:12px;">${floor}F</span>`), enemyNameHtml: esc(combatEnemy.name), barGrad: 'linear-gradient(90deg,#c62f2f,var(--hp-red))' });
     }
     const nextFloor = floor + 1;
     const nextIsBoss = isTowerBossFloor(nextFloor);
@@ -13421,26 +13530,7 @@
   function renderLiverQuestsInner(){
     if(inCombat && combatEnemy && combatEnemy.isLiverQuest){
       const stage = liverDungeonStageById(combatEnemy.liverQuestId);
-      const hpPct = Math.max(0,Math.round(combatEnemyHp/combatEnemy._maxHp*100));
-      const weaknessLabel = combatEnemy.weakness ? (ELEMENT_LABELS[combatEnemy.weakness]||'?') : '不明';
-      const actionsHtml = combatPhase === 'choice'
-        ? `
-          <div class="actions">
-            <button class="primary" id="fightBtn">戦う</button>
-            <button class="danger" id="fleeBtn">逃げる</button>
-          </div>`
-        : `<div class="actions"><button disabled>戦闘中…</button></div>`;
-      return `
-        <div class="scene-text">
-          ${sceneHeadingHtml(stage.line.lineName, `<span style="float:right;color:var(--gold);font-family:var(--font-mono);font-size:12px;">${stage.depth}/${LIVER_DUNGEON_STAGE_COUNT}</span>`)}
-          ${actionsHtml}
-          <p class="log-entry" style="font-family:var(--font-mono);font-size:13px;color:var(--text-muted);margin-top:16px;">
-            Lv.${combatEnemy.level} ${esc(combatEnemy.name)} — HP ${Math.max(0,combatEnemyHp)}/${combatEnemy._maxHp} ・ 弱点属性: ${esc(weaknessLabel)}
-          </p>
-          <div class="bar-track" style="margin-bottom:6px;"><div class="bar-fill" style="width:${hpPct}%;background:linear-gradient(90deg,#c62f2f,var(--hp-red));height:100%;"></div></div>
-          <div style="margin-bottom:14px;">${renderStatusEffectChips(combatEnemy.statusEffects)}</div>
-          ${renderLog()}
-        </div>`;
+      return renderCombatView({ headingHtml: sceneHeadingHtml(stage.line.lineName, `<span style="float:right;color:var(--gold);font-family:var(--font-mono);font-size:12px;">${stage.depth}/${LIVER_DUNGEON_STAGE_COUNT}</span>`), enemyNameHtml: esc(combatEnemy.name), barGrad: 'linear-gradient(90deg,#c62f2f,var(--hp-red))' });
     }
 
     const liverId = state.ui.liverDungeonLiverId;
@@ -16135,25 +16225,7 @@
 
   function renderColosseumInner(){
     if(inCombat && combatEnemy && combatEnemy.isColosseum){
-      const hpPct = Math.max(0, Math.round(combatEnemyHp/combatEnemy._maxHp*100));
-      const actionsHtml = combatPhase === 'choice'
-        ? `
-          <div class="actions">
-            <button class="primary" id="fightBtn">戦う</button>
-            <button class="danger" id="fleeBtn">逃げる</button>
-          </div>`
-        : `<div class="actions"><button disabled>戦闘中…</button></div>`;
-      return `
-        <div class="scene-text">
-          ${sceneHeadingHtml(`コロシアムタワー ${combatEnemy.colosseumFloor}F`)}
-          ${actionsHtml}
-          <p class="log-entry" style="font-family:var(--font-mono);font-size:13px;color:var(--text-muted);margin-top:16px;">
-            Lv.${combatEnemy.level} ${nameWithId(combatEnemy.name, combatEnemy.colosseumHolderId)} — HP ${Math.max(0,combatEnemyHp)}/${combatEnemy._maxHp}
-          </p>
-          <div class="bar-track" style="margin-bottom:6px;"><div class="bar-fill" style="width:${hpPct}%;background:linear-gradient(90deg,#7a2fc6,#b06bff);height:100%;"></div></div>
-          <div style="margin-bottom:14px;">${renderStatusEffectChips(combatEnemy.statusEffects)}</div>
-          ${renderLog()}
-        </div>`;
+      return renderCombatView({ headingHtml: sceneHeadingHtml(`コロシアムタワー ${combatEnemy.colosseumFloor}F`), enemyNameHtml: nameWithId(combatEnemy.name, combatEnemy.colosseumHolderId), barGrad: 'linear-gradient(90deg,#7a2fc6,#b06bff)', weakness: false });
     }
 
     const cs = state.colosseum;
@@ -17066,6 +17138,10 @@
     lastRenderedScreen = state.screen;
 
     document.body.classList.add('playing');
+    // 戦闘ログ枠のスクロール位置: 最下部にいた場合のみ追従し、遡って読んでいる間は位置を保つ
+    const prevCbtLog = document.getElementById('cbtLog');
+    const cbtWasAtBottom = !prevCbtLog || (prevCbtLog.scrollHeight - prevCbtLog.scrollTop - prevCbtLog.clientHeight < 24);
+    const cbtPrevTop = prevCbtLog ? prevCbtLog.scrollTop : 0;
     app.innerHTML = `
       <header>
         <div>
@@ -17088,6 +17164,9 @@
       ${renderProfileReportPopup()}
     `;
     bindEvents();
+    const cbtLogEl = document.getElementById('cbtLog');
+    document.body.classList.toggle('in-combat', !!document.querySelector('.cbt'));
+    if(cbtLogEl) cbtLogEl.scrollTop = cbtWasAtBottom ? cbtLogEl.scrollHeight : cbtPrevTop;
     const historyEl = document.getElementById('historyLog');
     if(historyEl) historyEl.scrollTop = historyEl.scrollHeight;
     const chatEl = document.getElementById('chatLog');
