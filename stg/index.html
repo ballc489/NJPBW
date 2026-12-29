@@ -660,11 +660,12 @@
    * 並びはスマホ/PCで共通。このブロックとrenderCombatViewを外せば従来表示。
    * ===================================================================== */
   .cbt{display:flex;flex-direction:column;gap:10px;height:100%;min-height:0;}
-  .cbt-head{flex:0 0 auto;}
+  .cbt-head{flex:0 0 auto;height:36px;display:flex;align-items:center;}
+  .cbt-head .scene-heading{width:100%;}
   .cbt-head .scene-heading{margin-bottom:0;}
   .cbt-party{flex:0 0 auto;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;}
   .cbt-card{
-    padding:8px 9px;min-width:0;
+    padding:8px 9px;min-width:0;height:122px;
     background:linear-gradient(180deg,rgba(255,255,255,.09),rgba(255,255,255,.03));
     border:1px solid rgba(255,255,255,.12);border-top:3px solid var(--liver-color,var(--gold));
   }
@@ -680,7 +681,7 @@
   .cbt-track.enemy{height:14px;}
   .cbt-fill{display:block;height:100%;transition:width .3s ease;background-image:linear-gradient(180deg,rgba(255,255,255,.28),rgba(255,255,255,0) 55%);}
   .cbt-num{font-family:var(--font-mono);font-size:11px;font-weight:700;white-space:nowrap;flex:0 0 auto;min-width:44px;text-align:right;}
-  .cbt-effects{min-height:32px;}
+  .cbt-effects{height:46px;}
   .cbt-effects .icon-row{margin-top:4px;gap:5px;}
   .cbt-enemy{
     flex:0 0 auto;padding:10px 12px;
@@ -731,6 +732,12 @@
     .cbt-num{font-size:10px;min-width:40px;}
     .cbt-log{min-height:0;font-size:13.5px;}
   }
+
+  /* 探索中の「現在の状況」帯(敵の帯と同じ高さ・骨格。敵遭遇でそのまま敵の帯に切り替わる) */
+  .cbt-enemy{min-height:112px;}
+  .cbt-status{background:linear-gradient(180deg,rgba(30,100,70,.3),rgba(10,50,45,.3));border-color:rgba(143,224,143,.45);}
+  .cbt-latest{font-size:12px;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;max-width:100%;}
+  .cbt-res{font-family:var(--font-mono);font-size:12px;color:var(--gold);font-weight:700;margin-left:10px;text-transform:none;letter-spacing:0;}
 </style>
 </head>
 <body>
@@ -12983,7 +12990,7 @@
         </div>`;
     }).join('');
   }
-  function cbtLogHtml(){
+  function cbtLogHtml(emptyText){
     const history = state.history || [];
     let start = -1;
     for(let i=history.length-1;i>=0;i--){
@@ -13005,7 +13012,7 @@
         .replace(/(=\s*)(\d+)/g, '$1<b class="dmg">$2</b>');
       out += `<p class="cbt-line ${kind}">${html}</p>`;
     });
-    return out || '<p class="cbt-line sys">……</p>';
+    return out || `<p class="cbt-line sys">${esc(emptyText || '……')}</p>`;
   }
   function renderCombatView(o){
     const hpNow = Math.max(0, combatEnemyHp);
@@ -13025,6 +13032,29 @@
         </div>
         <div class="cbt-log" id="cbtLog">${cbtLogHtml()}</div>
         <div class="cbt-actions">${actionsHtml}</div>
+      </div>`;
+  }
+
+
+  /* 探索中(非戦闘)も戦闘と同じ骨格: 味方カード → 現在の状況の帯 → ログ枠 → ボタン。
+   * o: {headingHtml, title, right, pct, label, actionsHtml, emptyText} */
+  function exploreResHtml(){
+    return `<span class="cbt-res" title="スタミナ">${uiIcon('stamina')}${state.stamina}/${STAMINA_MAX}</span><span class="cbt-res" title="所持金">${uiIcon('gold')}${state.gold}</span>`;
+  }
+  function renderExploreView(o){
+    const history = state.history || [];
+    const last = history.length ? history[history.length-1].text : (o.emptyText || '');
+    return `
+      <div class="cbt">
+        <div class="cbt-head">${o.headingHtml}</div>
+        <div class="cbt-party">${renderCombatPartyCards()}</div>
+        <div class="cbt-enemy cbt-status">
+          <div class="cbt-enemy-top"><span class="cbt-enemy-name"><b>${o.title}</b></span><span class="cbt-num">${o.right}</span></div>
+          <span class="cbt-track enemy"><span class="cbt-fill" style="width:${o.pct}%;background:linear-gradient(90deg,#2a9d58,#8fe08f);"></span></span>
+          <div class="cbt-enemy-sub"><span class="cbt-latest">${esc(last)}</span></div>
+        </div>
+        <div class="cbt-log" id="cbtLog">${cbtLogHtml(o.emptyText)}</div>
+        <div class="cbt-actions">${o.actionsHtml}</div>
       </div>`;
   }
 
@@ -13285,14 +13315,15 @@
         ${bossReady ? `<button class="danger" id="bossBtn" ${advDisabled?'disabled':''}>${ds.cleared ? 'ボスに再挑戦' : 'ボスに挑む'}</button>` : ''}
         ${isTutorial ? '' : (isPrism ? `<button id="leavePrismBtn">撤退する</button>` : `<button id="backTownBtn">町に戻る</button>`)}
       </div>`;
-    return `
-      <div class="scene-text">
-        ${sceneHeadingHtml(dungeonDef.name, renderSceneProgressBadge())}
-        ${actionsHtml}
-        <div style="margin-top:16px;">
-          ${renderLog('静寂が続いている……')}
-        </div>
-      </div>`;
+    const prog = dungeonProgressLabelAndPct(ds);
+    return renderExploreView({
+      headingHtml: sceneHeadingHtml(dungeonDef.name, exploreResHtml()),
+      title: `探索中${ds.depth ? ` ・ 深度 ${ds.depth}` : ''}`,
+      right: `踏破率 <b>${prog.label}</b>`,
+      pct: prog.pct,
+      actionsHtml: actionsHtml.replace('<div class="actions">','').replace(/<\/div>\s*$/,''),
+      emptyText: '静寂が続いている……'
+    });
   }
 
   function renderTownInner(){
@@ -13409,17 +13440,14 @@
     }
     const nextFloor = floor + 1;
     const nextIsBoss = isTowerBossFloor(nextFloor);
-    return `
-      <div class="scene-text">
-        ${sceneHeadingHtml(def.name, `<span style="float:right;color:var(--gold);font-family:var(--font-mono);font-size:12px;">${floor}/${TOWER_MAX_FLOOR}F</span>`)}
-        <div class="actions">
-          <button class="primary" id="towerAdvanceBtn" ${(!alivePartyIds().length)?'disabled':''}>${nextIsBoss ? `${nextFloor}Fのボスに挑む` : '進む'}</button>
-          <button class="danger" id="towerRetreatBtn">撤退する</button>
-        </div>
-        <div style="margin-top:16px;">
-          ${renderLog('静寂が続いている……')}
-        </div>
-      </div>`;
+    return renderExploreView({
+      headingHtml: sceneHeadingHtml(def.name, exploreResHtml()),
+      title: '探索中',
+      right: `<b>${floor}</b>/${TOWER_MAX_FLOOR}F`,
+      pct: Math.min(100, Math.round(floor / TOWER_MAX_FLOOR * 100)),
+      actionsHtml: `<button class="primary" id="towerAdvanceBtn" ${(!alivePartyIds().length)?'disabled':''}>${nextIsBoss ? `${nextFloor}Fのボスに挑む` : '進む'}</button><button class="danger" id="towerRetreatBtn">撤退する</button>`,
+      emptyText: '静寂が続いている……'
+    });
   }
 
   function renderTowerResultInner(){
